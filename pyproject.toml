@@ -1,0 +1,26 @@
+[project]
+name = "production-tracker"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Ali Amini", email = "aliamini9728@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "flet>=1.1.2",
+    "persian-datepicker>=2.0.0",
+]
+
+[project.scripts]
+production-tracker = "production_tracker:main"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.4",
+]
