@@ -1,7 +1,7 @@
 [project]
 name = "production-tracker"
 version = "0.1.0"
-description = "Add your description here"
+description = "Desktop app for tracking the production steps of machine parts, from order to completion."
 readme = "README.md"
 authors = [
     { name = "Ali Amini", email = "aliamini9728@gmail.com" }
