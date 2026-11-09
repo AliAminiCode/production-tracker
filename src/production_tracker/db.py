@@ -4,6 +4,9 @@ import sqlite3
 from pathlib import Path
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
+STATUS_LOCKED = "locked"
+STATUS_ACTIVE = "active"
+STATUS_DONE = "done"
 
 
 def connect(db_path: Path | str) -> sqlite3.Connection:
@@ -91,3 +94,25 @@ def get_opc_steps(conn: sqlite3.Connection, part_id: int) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT * FROM opc_steps WHERE part_id = ? ORDER BY step_no", (part_id,)
     ).fetchall()
+
+
+def insert_order(
+    conn: sqlite3.Connection, part_id: int, quantity: int, ordered_at: str
+) -> int:
+    """Insert a production order (completed_at stays NULL) and return its new id."""
+    cursor = conn.execute(
+        "INSERT INTO production_orders (part_id, quantity, ordered_at) VALUES (?, ?, ?)",
+        (part_id, quantity, ordered_at),
+    )
+    return cursor.lastrowid
+
+
+def insert_order_step(
+    conn: sqlite3.Connection, order_id: int, step_id: int, status: str
+) -> int:
+    """Insert one execution row for an OPC step and return its new id."""
+    cursor = conn.execute(
+        "INSERT INTO order_steps (order_id, step_id, status) VALUES (?, ?, ?)",
+        (order_id, step_id, status),
+    )
+    return cursor.lastrowid

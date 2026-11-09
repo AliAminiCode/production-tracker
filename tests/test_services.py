@@ -1,0 +1,110 @@
+import pytest
+
+from production_tracker import db, seed, services
+
+ORDERED_AT = "2026-11-07 08:00:00"
+
+
+@pytest.fixture
+def seeded(conn):
+    """Connection with the sample definitions committed (two parts, five workstations)."""
+    with conn:
+        seed.populate_definitions(conn)
+    return conn
+
+
+def _part_id(conn, code):
+    return next(p["part_id"] for p in db.list_parts(conn) if p["code"] == code)
+
+
+def _count(conn, table):
+    return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+
+def _order_steps_with_parent(conn, order_id):
+    return conn.execute(
+        """
+        SELECT order_steps.status, opc_steps.parent_step_id FROM order_steps
+        JOIN opc_steps ON opc_steps.step_id = order_steps.step_id WHERE order_steps.order_id = ?
+        """,
+        (order_id,),
+    ).fetchall()
+
+
+def test_create_order_creates_one_step_per_opc_step(seeded):
+    part_id = _part_id(seeded, "P-001")
+
+    order_id = services.create_order(seeded, part_id, 5, ORDERED_AT)
+
+    order = seeded.execute(
+        "SELECT * FROM production_orders WHERE order_id = ?", (order_id,)
+    ).fetchone()
+    assert order["quantity"] == 5
+    assert order["ordered_at"] == ORDERED_AT
+    assert order["completed_at"] is None
+    assert len(_order_steps_with_parent(seeded, order_id)) == 4
+
+
+@pytest.mark.parametrize("code", ["P-001", "P-002"])
+def test_only_root_step_starts_active(seeded, code):
+    order_id = services.create_order(seeded, _part_id(seeded, code), 3, ORDERED_AT)
+
+    rows = _order_steps_with_parent(seeded, order_id)
+
+    assert [r["status"] for r in rows].count(db.STATUS_ACTIVE) == 1
+    for row in rows:
+        is_root = row["parent_step_id"] is None
+        assert (row["status"] == db.STATUS_ACTIVE) == is_root
+
+
+def test_part_without_opc_cannot_be_ordered(seeded):
+    bare_part = db.insert_part(seeded, "P-999", "بدون روند", "none.pdf")
+
+    with pytest.raises(services.ValidationError):
+        services.create_order(seeded, bare_part, 1, ORDERED_AT)
+
+    assert _count(seeded, "production_orders") == 0
+
+
+@pytest.mark.parametrize("quantity", [2.5, "5", True, None])
+def test_invalid_quantity_type_is_rejected(seeded, quantity):
+    with pytest.raises(services.ValidationError):
+        services.create_order(
+            seeded,
+            _part_id(seeded, "P-001"),
+            quantity,
+            ORDERED_AT,
+        )
+
+    assert _count(seeded, "production_orders") == 0
+
+
+def test_unknown_part_is_rejected(seeded):
+    with pytest.raises(services.ValidationError):
+        services.create_order(seeded, 999, 1, ORDERED_AT)
+
+
+def test_failure_midway_leaves_no_partial_order(seeded, monkeypatch):
+    real_insert = db.insert_order_step
+    calls = []
+
+    # Replace the insert function with one that fails on the second call.
+    def failing_insert(conn, order_id, step_id, status):
+        calls.append(step_id)
+
+        if len(calls) == 2:
+            raise RuntimeError("simulated failure")
+
+        # Use the original function for all other calls.
+        return real_insert(conn, order_id, step_id, status)
+
+    # Temporarily replace the database function during this test.
+    monkeypatch.setattr(db, "insert_order_step", failing_insert)
+
+    # The simulated error should propagate from create_order.
+    with pytest.raises(RuntimeError):
+        services.create_order(seeded, _part_id(seeded, "P-001"), 5, ORDERED_AT)
+
+    # The transaction must roll back all inserted records.
+    assert _count(seeded, "production_orders") == 0
+    assert _count(seeded, "order_steps") == 0
