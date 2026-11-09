@@ -116,3 +116,72 @@ def insert_order_step(
         (order_id, step_id, status),
     )
     return cursor.lastrowid
+
+
+def get_order_step(conn: sqlite3.Connection, order_step_id: int) -> sqlite3.Row | None:
+    """Return one order step with the ordered_at of its order, or None."""
+    return conn.execute(
+        """
+        SELECT order_steps.*, production_orders.ordered_at
+        FROM order_steps
+        JOIN production_orders ON production_orders.order_id = order_steps.order_id
+        WHERE order_steps.order_step_id = ?
+        """,
+        (order_step_id,),
+    ).fetchone()
+
+
+def update_order_step_done(
+    conn: sqlite3.Connection,
+    order_step_id: int,
+    input_qty: int,
+    output_qty: int,
+    started_at: str,
+    finished_at: str,
+    operator_id: int,
+) -> int:
+    """Mark an active step as done; return rows changed (0 if it was not active)."""
+    cursor = conn.execute(
+        "UPDATE order_steps SET status = ?, input_qty = ?, output_qty = ?, "
+        "started_at = ?, finished_at = ?, operator_id = ? "
+        "WHERE order_step_id = ? AND status = ?",
+        (
+            STATUS_DONE,
+            input_qty,
+            output_qty,
+            started_at,
+            finished_at,
+            operator_id,
+            order_step_id,
+            STATUS_ACTIVE,
+        ),
+    )
+    return cursor.rowcount
+
+
+def activate_child_steps(
+    conn: sqlite3.Connection, order_id: int, parent_step_id: int
+) -> int:
+    """Unlock the steps of this order whose OPC parent is parent_step_id."""
+    # Activate all locked child steps of this OPC step (supports multiple branches).
+    cursor = conn.execute(
+        "UPDATE order_steps SET status = ? "
+        "WHERE order_id = ? AND status = ? AND step_id IN (SELECT step_id FROM opc_steps WHERE parent_step_id = ?)",
+        (STATUS_ACTIVE, order_id, STATUS_LOCKED, parent_step_id),
+    )
+    return cursor.rowcount
+
+
+def update_order_completed_at(conn: sqlite3.Connection, order_id: int) -> int:
+    """Set completed_at to the latest finished_at if every step of the order is done.
+
+    Returns rows changed: 1 when the order is now complete, 0 while steps remain.
+    """
+    cursor = conn.execute(
+        "UPDATE production_orders "
+        "SET completed_at = (SELECT MAX(finished_at) FROM order_steps WHERE order_id = ?) "
+        "WHERE order_id = ? "
+        "AND NOT EXISTS (SELECT 1 FROM order_steps WHERE order_id = ? AND status <> ?)",
+        (order_id, order_id, order_id, STATUS_DONE),
+    )
+    return cursor.rowcount

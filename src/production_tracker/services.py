@@ -38,3 +38,56 @@ def create_order(
             status = db.STATUS_ACTIVE if is_root else db.STATUS_LOCKED
             db.insert_order_step(conn, order_id, step["step_id"], status)
     return order_id
+
+
+def _parse_time(value: str, label: str) -> datetime:
+    """Parse a 'YYYY-MM-DD HH:MM:SS' string or raise a Persian ValidationError."""
+    try:
+        return datetime.strptime(value, TIME_FORMAT)
+    except (TypeError, ValueError):
+        raise ValidationError(f"{label} معتبر نیست.") from None
+
+
+def complete_step(
+    conn: sqlite3.Connection,
+    order_step_id: int,
+    input_qty: int,
+    output_qty: int,
+    started_at: str,
+    finished_at: str,
+    operator_id: int | None,
+) -> None:
+    """Record an active step as done, unlock its children and close the order if finished."""
+    step = db.get_order_step(conn, order_step_id)
+    if step is None:
+        raise ValidationError("کار انتخاب‌شده وجود ندارد.")
+    if input_qty <= 0:
+        raise ValidationError("تعداد ورودی باید یک عدد صحیح مثبت باشد.")
+    if output_qty < 0 or output_qty > input_qty:
+        raise ValidationError("تعداد خروجی باید بین صفر و تعداد ورودی باشد.")
+    if operator_id is None:
+        raise ValidationError("انتخاب اپراتور الزامی است.")
+    start = _parse_time(started_at, "زمان شروع")
+    finish = _parse_time(finished_at, "زمان پایان")
+    if finish < start:
+        raise ValidationError("زمان پایان نمی‌تواند قبل از زمان شروع باشد.")
+    if finish < datetime.strptime(step["ordered_at"], TIME_FORMAT):
+        raise ValidationError("زمان پایان نمی‌تواند قبل از زمان ثبت سفارش باشد.")
+
+    # The "active" check is inside the UPDATE, so a double click changes 0 rows and is
+    # rejected. Marking the step done, unlocking its children and filling the order's
+    # completed_at (only when no step is left unfinished) share one transaction.
+    with conn:
+        changed = db.update_order_step_done(
+            conn,
+            order_step_id,
+            input_qty,
+            output_qty,
+            started_at,
+            finished_at,
+            operator_id,
+        )
+        if changed == 0:
+            raise ValidationError("این کار فعال نیست یا قبلاً ثبت شده است.")
+        db.activate_child_steps(conn, step["order_id"], step["step_id"])
+        db.update_order_completed_at(conn, step["order_id"])

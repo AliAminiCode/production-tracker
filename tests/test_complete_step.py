@@ -1,0 +1,223 @@
+import pytest
+
+from production_tracker import db, services
+
+ORDERED_AT = "2026-11-07 08:00:00"
+OP_START = "2026-11-07 09:00:00"
+OP_END = "2026-11-07 10:00:00"
+
+
+def _part_id(conn, code):
+    return next(p["part_id"] for p in db.list_parts(conn) if p["code"] == code)
+
+
+def _new_order(conn, code):
+    return services.create_order(conn, _part_id(conn, code), 5, ORDERED_AT)
+
+
+def _order_step_id(conn, order_id, step_no):
+    return conn.execute(
+        """
+        SELECT order_steps.order_step_id FROM order_steps
+        JOIN opc_steps ON opc_steps.step_id = order_steps.step_id
+        WHERE order_steps.order_id = ? AND opc_steps.step_no = ?
+        """,
+        (order_id, step_no),
+    ).fetchone()[0]
+
+
+def _status(conn, order_step_id):
+    return conn.execute(
+        "SELECT status FROM order_steps WHERE order_step_id = ?", (order_step_id,)
+    ).fetchone()[0]
+
+
+def _complete(conn, order_step_id, **overrides):
+    """Complete a step with valid values; override one value to break it."""
+    values = {
+        "input_qty": 5,
+        "output_qty": 5,
+        "started_at": OP_START,
+        "finished_at": OP_END,
+        "operator_id": 1,
+    }
+    values.update(overrides)
+    services.complete_step(conn, order_step_id, **values)
+
+
+def test_complete_step_records_values_and_marks_done(seeded):
+    step_id = _order_step_id(seeded, _new_order(seeded, "P-001"), 1)
+
+    _complete(seeded, step_id, output_qty=4)
+
+    row = seeded.execute(
+        "SELECT * FROM order_steps WHERE order_step_id = ?", (step_id,)
+    ).fetchone()
+    assert row["status"] == db.STATUS_DONE
+    assert (row["input_qty"], row["output_qty"]) == (5, 4)
+    assert (row["started_at"], row["finished_at"]) == (OP_START, OP_END)
+    assert row["operator_id"] == 1
+
+
+def test_completing_a_step_activates_only_its_child(seeded):
+    order_id = _new_order(seeded, "P-001")
+
+    _complete(seeded, _order_step_id(seeded, order_id, 1))
+
+    step_ids = [_order_step_id(seeded, order_id, n) for n in (1, 2, 3, 4)]
+    assert [_status(seeded, i) for i in step_ids] == [
+        db.STATUS_DONE,
+        db.STATUS_ACTIVE,
+        db.STATUS_LOCKED,
+        db.STATUS_LOCKED,
+    ]
+
+
+def test_step_with_two_children_activates_both(seeded):
+    order_id = _new_order(seeded, "P-002")
+
+    _complete(seeded, _order_step_id(seeded, order_id, 1))
+    _complete(seeded, _order_step_id(seeded, order_id, 2))
+
+    assert _status(seeded, _order_step_id(seeded, order_id, 3)) == db.STATUS_ACTIVE
+    assert _status(seeded, _order_step_id(seeded, order_id, 4)) == db.STATUS_ACTIVE
+
+
+def test_locked_step_cannot_be_completed(seeded):
+    step_id = _order_step_id(seeded, _new_order(seeded, "P-001"), 2)
+
+    with pytest.raises(services.ValidationError):
+        _complete(seeded, step_id)
+
+    assert _status(seeded, step_id) == db.STATUS_LOCKED
+
+
+def test_step_cannot_be_completed_twice(seeded):
+    step_id = _order_step_id(seeded, _new_order(seeded, "P-001"), 1)
+    _complete(seeded, step_id, output_qty=5)
+
+    with pytest.raises(services.ValidationError):
+        _complete(seeded, step_id, output_qty=1)
+
+    row = seeded.execute(
+        "SELECT output_qty FROM order_steps WHERE order_step_id = ?", (step_id,)
+    ).fetchone()
+    assert row["output_qty"] == 5
+
+
+INVALID_VALUES = [
+    pytest.param({"input_qty": 0}, id="zero-input"),
+    pytest.param({"output_qty": 6}, id="output-above-input"),
+    pytest.param({"output_qty": -1}, id="negative-output"),
+    pytest.param({"operator_id": None}, id="no-operator"),
+    pytest.param(
+        {"started_at": OP_END, "finished_at": OP_START}, id="end-before-start"
+    ),
+    pytest.param(
+        {"started_at": "2026-11-07 06:30:00", "finished_at": "2026-11-07 07:00:00"},
+        id="end-before-order",
+    ),
+    pytest.param({"finished_at": "not a time"}, id="invalid-time"),
+]
+
+
+@pytest.mark.parametrize("overrides", INVALID_VALUES)
+def test_invalid_values_are_rejected(seeded, overrides):
+    step_id = _order_step_id(seeded, _new_order(seeded, "P-001"), 1)
+
+    with pytest.raises(services.ValidationError):
+        _complete(seeded, step_id, **overrides)
+
+    assert _status(seeded, step_id) == db.STATUS_ACTIVE
+
+
+def test_unknown_order_step_is_rejected(seeded):
+    with pytest.raises(services.ValidationError):
+        _complete(seeded, 999)
+
+
+def test_failure_after_marking_done_rolls_back(seeded, monkeypatch):
+    step_id = _order_step_id(seeded, _new_order(seeded, "P-001"), 1)
+
+    def failing_activate(conn, order_id, parent_step_id):
+        raise RuntimeError("simulated failure")
+
+    monkeypatch.setattr(db, "activate_child_steps", failing_activate)
+
+    with pytest.raises(RuntimeError):
+        _complete(seeded, step_id)
+
+    row = seeded.execute(
+        "SELECT status, output_qty FROM order_steps WHERE order_step_id = ?", (step_id,)
+    ).fetchone()
+    assert row["status"] == db.STATUS_ACTIVE
+    assert row["output_qty"] is None
+
+
+def _completed_at(conn, order_id):
+    return conn.execute(
+        "SELECT completed_at FROM production_orders WHERE order_id = ?", (order_id,)
+    ).fetchone()[0]
+
+
+def test_completed_at_is_filled_only_by_the_last_step(seeded):
+    order_id = _new_order(seeded, "P-001")
+
+    for step_no in (1, 2, 3):
+        _complete(seeded, _order_step_id(seeded, order_id, step_no))
+        assert _completed_at(seeded, order_id) is None
+
+    _complete(seeded, _order_step_id(seeded, order_id, 4))
+
+    assert _completed_at(seeded, order_id) == OP_END
+
+
+def test_tree_order_completes_after_both_branches_with_latest_finish(seeded):
+    order_id = _new_order(seeded, "P-002")
+    _complete(seeded, _order_step_id(seeded, order_id, 1))
+    _complete(seeded, _order_step_id(seeded, order_id, 2))
+
+    _complete(
+        seeded,
+        _order_step_id(seeded, order_id, 4),
+        finished_at="2026-11-07 12:00:00",
+    )
+    assert _completed_at(seeded, order_id) is None
+
+    _complete(
+        seeded,
+        _order_step_id(seeded, order_id, 3),
+        finished_at="2026-11-07 11:00:00",
+    )
+    assert _completed_at(seeded, order_id) == "2026-11-07 12:00:00"
+
+
+def test_completing_one_order_does_not_touch_another(seeded):
+    first = _new_order(seeded, "P-001")
+    second = _new_order(seeded, "P-001")
+
+    for step_no in (1, 2, 3, 4):
+        _complete(seeded, _order_step_id(seeded, first, step_no))
+
+    assert _completed_at(seeded, first) is not None
+    assert _completed_at(seeded, second) is None
+
+
+def test_failure_while_filling_completed_at_rolls_back_the_last_step(
+    seeded, monkeypatch
+):
+    order_id = _new_order(seeded, "P-001")
+    for step_no in (1, 2, 3):
+        _complete(seeded, _order_step_id(seeded, order_id, step_no))
+    last_step_id = _order_step_id(seeded, order_id, 4)
+
+    def failing_update(conn, order_id):
+        raise RuntimeError("simulated failure")
+
+    monkeypatch.setattr(db, "update_order_completed_at", failing_update)
+
+    with pytest.raises(RuntimeError):
+        _complete(seeded, last_step_id)
+
+    assert _status(seeded, last_step_id) == db.STATUS_ACTIVE
+    assert _completed_at(seeded, order_id) is None

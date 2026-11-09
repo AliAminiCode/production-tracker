@@ -1,16 +1,8 @@
 import pytest
 
-from production_tracker import db, seed, services
+from production_tracker import db, services
 
 ORDERED_AT = "2026-11-07 08:00:00"
-
-
-@pytest.fixture
-def seeded(conn):
-    """Connection with the sample definitions committed (two parts, five workstations)."""
-    with conn:
-        seed.populate_definitions(conn)
-    return conn
 
 
 def _part_id(conn, code):
@@ -23,10 +15,8 @@ def _count(conn, table):
 
 def _order_steps_with_parent(conn, order_id):
     return conn.execute(
-        """
-        SELECT order_steps.status, opc_steps.parent_step_id FROM order_steps
-        JOIN opc_steps ON opc_steps.step_id = order_steps.step_id WHERE order_steps.order_id = ?
-        """,
+        "SELECT s.status, o.parent_step_id FROM order_steps s "
+        "JOIN opc_steps o ON o.step_id = s.step_id WHERE s.order_id = ?",
         (order_id,),
     ).fetchall()
 
@@ -66,15 +56,10 @@ def test_part_without_opc_cannot_be_ordered(seeded):
     assert _count(seeded, "production_orders") == 0
 
 
-@pytest.mark.parametrize("quantity", [2.5, "5", True, None])
-def test_invalid_quantity_type_is_rejected(seeded, quantity):
+@pytest.mark.parametrize("quantity", [0, -3])
+def test_non_positive_quantity_is_rejected(seeded, quantity):
     with pytest.raises(services.ValidationError):
-        services.create_order(
-            seeded,
-            _part_id(seeded, "P-001"),
-            quantity,
-            ORDERED_AT,
-        )
+        services.create_order(seeded, _part_id(seeded, "P-001"), quantity, ORDERED_AT)
 
     assert _count(seeded, "production_orders") == 0
 

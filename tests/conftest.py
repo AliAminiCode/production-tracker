@@ -1,6 +1,6 @@
 import pytest
 
-from production_tracker import db
+from production_tracker import db, seed
 
 
 @pytest.fixture
@@ -10,3 +10,11 @@ def conn():
     db.create_schema(connection)
     yield connection
     connection.close()
+
+
+@pytest.fixture
+def seeded(conn):
+    """Connection with the sample definitions committed (two parts, five workstations)."""
+    with conn:
+        seed.populate_definitions(conn)
+    return conn
