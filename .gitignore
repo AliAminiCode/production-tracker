@@ -11,6 +11,7 @@ wheels/
 
 # IDE
 .idea/
+.vscode/
 
 # Database
 *.db
@@ -19,3 +20,6 @@ wheels/
 
 # Logs
 logs/
+
+# Others
+my_test_outside_of_project/
