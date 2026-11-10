@@ -220,3 +220,19 @@ def get_drawing_pdf_path(conn: sqlite3.Connection, order_step_id: int) -> str | 
         (order_step_id,),
     ).fetchone()
     return row["drawing_pdf_path"] if row else None
+
+
+def list_multi_ordered_parts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Return parts ordered more than once with their order count and total quantity."""
+    return conn.execute(
+        """
+        SELECT parts.code, parts.name,
+               COUNT(*) AS order_count,
+               SUM(production_orders.quantity) AS total_quantity
+        FROM production_orders
+        JOIN parts ON parts.part_id = production_orders.part_id
+        GROUP BY parts.part_id, parts.code, parts.name
+        HAVING COUNT(*) > 1
+        ORDER BY order_count DESC, parts.code
+        """
+    ).fetchall()

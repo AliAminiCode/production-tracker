@@ -127,3 +127,8 @@ def get_drawing_path(
     if not pdf_path.is_file():
         raise ValidationError("فایل نقشه‌ی این قطعه پیدا نشد.")
     return pdf_path
+
+
+def get_multi_ordered_parts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Report F4: parts that have been ordered more than once."""
+    return db.list_multi_ordered_parts(conn)
