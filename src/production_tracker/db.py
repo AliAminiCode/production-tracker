@@ -236,3 +236,77 @@ def list_multi_ordered_parts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
         ORDER BY order_count DESC, parts.code
         """
     ).fetchall()
+
+
+def list_completed_orders(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Return completed orders with their delivered quantity, newest completion first.
+
+    delivered_qty is the minimum output_qty across leaf steps.
+    It represents an upper bound on complete units and is never stored.
+
+    How it works:
+        Think of two nested loops:
+        1. The outer loop selects each step of the current order.
+        2. The inner loop checks all steps to find whether any step has the current step as its parent.
+        3. If no child is found, the current step is a leaf step.
+        4. MIN(output_qty) then finds the minimum output across all leaf steps.
+    """
+    return conn.execute(
+        """
+        SELECT production_orders.order_id, parts.code, parts.name AS part_name,
+               production_orders.quantity, production_orders.completed_at,
+               (
+                   -- Calculate the minimum output among leaf steps of this order.
+                   SELECT MIN(order_steps.output_qty)
+                   FROM order_steps
+                   JOIN opc_steps AS current_step
+                   ON current_step.step_id = order_steps.step_id
+                   WHERE order_steps.order_id = production_orders.order_id
+                     -- A leaf step is a step that has no children.
+                     -- Check whether another step references the current step as its parent.
+                     -- NOT EXISTS keeps only steps for which no child is found.
+                     AND NOT EXISTS (
+                         SELECT 1
+                         FROM opc_steps AS child
+                         WHERE child.parent_step_id = current_step.step_id
+                     )
+               ) AS delivered_qty
+        FROM production_orders
+        JOIN parts ON parts.part_id = production_orders.part_id
+        WHERE production_orders.completed_at IS NOT NULL
+
+        -- Show the most recently completed orders first.
+        ORDER BY production_orders.completed_at DESC, production_orders.order_id DESC
+        """
+    ).fetchall()
+
+
+def list_order_trace(conn: sqlite3.Connection, order_id: int) -> list[sqlite3.Row]:
+    """Return every step of one order in step order, with scrap and the previous step."""
+    return conn.execute(
+        """
+        SELECT opc_steps.step_no, workstations.name AS workstation_name,
+               opc_steps.description,
+               -- Self JOIN: parent_step_id stores the parent's ID, not its step_no.
+               -- Join opc_steps again to retrieve the parent's step_no as previous_step_no.
+               
+               -- What if we used parent_step_id as previous_step_no instead of using a self JOIN?
+               -- In tests/test_order_trace.py, test_tree_trace_shows_the_shared_previous_step would fail:
+               -- it would return [None, 5, 6, 6] instead of [None, 1, 2, 2],
+               -- because parent_step_id contains internal IDs, not step numbers.   
+               parent.step_no AS previous_step_no,
+               order_steps.status,
+               operators.first_name, operators.last_name,
+               order_steps.input_qty, order_steps.output_qty,
+               order_steps.input_qty - order_steps.output_qty AS scrap_qty,
+               order_steps.started_at, order_steps.finished_at
+        FROM order_steps
+        JOIN opc_steps ON opc_steps.step_id = order_steps.step_id
+        JOIN workstations ON workstations.workstation_id = opc_steps.workstation_id
+        LEFT JOIN opc_steps AS parent ON parent.step_id = opc_steps.parent_step_id
+        LEFT JOIN operators ON operators.operator_id = order_steps.operator_id
+        WHERE order_steps.order_id = ?
+        ORDER BY opc_steps.step_no
+        """,
+        (order_id,),
+    ).fetchall()

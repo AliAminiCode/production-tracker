@@ -132,3 +132,16 @@ def get_drawing_path(
 def get_multi_ordered_parts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     """Report F4: parts that have been ordered more than once."""
     return db.list_multi_ordered_parts(conn)
+
+
+def get_completed_orders(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Report F3: completed orders with the delivered quantity."""
+    return db.list_completed_orders(conn)
+
+
+def get_order_trace(conn: sqlite3.Connection, order_id: int) -> list[sqlite3.Row]:
+    """Report F3 detail: the steps of one order with scrap, or a Persian error."""
+    rows = db.list_order_trace(conn, order_id)
+    if not rows:
+        raise ValidationError("سفارش انتخاب‌شده وجود ندارد.")
+    return rows
