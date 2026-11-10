@@ -206,3 +206,17 @@ def list_active_steps(
         """,
         (STATUS_ACTIVE, workstation_id),
     ).fetchall()
+
+
+def get_drawing_pdf_path(conn: sqlite3.Connection, order_step_id: int) -> str | None:
+    """Return the drawing path (relative to drawings/) of an order step's part, or None."""
+    row = conn.execute(
+        """
+        SELECT parts.drawing_pdf_path FROM order_steps
+        JOIN opc_steps ON opc_steps.step_id = order_steps.step_id
+        JOIN parts ON parts.part_id = opc_steps.part_id
+        WHERE order_steps.order_step_id = ?
+        """,
+        (order_step_id,),
+    ).fetchone()
+    return row["drawing_pdf_path"] if row else None

@@ -1,6 +1,7 @@
 """Business logic and transactions. All SQL lives in db.py."""
 
 import sqlite3
+from pathlib import Path
 from datetime import datetime
 
 from production_tracker import db
@@ -113,3 +114,16 @@ def list_active_steps(
 ) -> list[sqlite3.Row]:
     """Active jobs waiting at one workstation."""
     return db.list_active_steps(conn, workstation_id)
+
+
+def get_drawing_path(
+    conn: sqlite3.Connection, drawings_dir: Path, order_step_id: int
+) -> Path:
+    """Return the full path of the part drawing for a job, or raise a Persian error."""
+    relative_path = db.get_drawing_pdf_path(conn, order_step_id)
+    if relative_path is None:
+        raise ValidationError("کار انتخاب‌شده وجود ندارد.")
+    pdf_path = drawings_dir / relative_path
+    if not pdf_path.is_file():
+        raise ValidationError("فایل نقشه‌ی این قطعه پیدا نشد.")
+    return pdf_path
