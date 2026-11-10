@@ -1,4 +1,4 @@
-from production_tracker import config, db, seed
+from production_tracker import config, db, seed, services
 
 
 def test_populate_definitions_creates_expected_rows(conn):
@@ -27,3 +27,41 @@ def test_sample_drawing_files_exist(conn):
 
     for part in db.list_parts(conn):
         assert (config.DRAWINGS_DIR / part["drawing_pdf_path"]).is_file()
+
+
+def _station_id(conn, name):
+    return next(
+        w["workstation_id"] for w in db.list_workstations(conn) if w["name"] == name
+    )
+
+
+def test_sample_orders_include_one_completed_order_with_scrap(seeded):
+    seed.populate_sample_orders(seeded)
+
+    completed = services.get_completed_orders(seeded)
+
+    assert len(completed) == 1
+    assert completed[0]["code"] == "P-001"
+    assert completed[0]["delivered_qty"] == 18
+    trace = services.get_order_trace(seeded, completed[0]["order_id"])
+    assert [r["scrap_qty"] for r in trace] == [0, 1, 0, 1]
+
+
+def test_sample_orders_leave_the_other_two_waiting_at_the_right_stations(seeded):
+    seed.populate_sample_orders(seeded)
+
+    at_cnc = services.list_active_steps(seeded, _station_id(seeded, "فرزکاری CNC"))
+    at_cut = services.list_active_steps(seeded, _station_id(seeded, "برش"))
+
+    assert [r["code"] for r in at_cnc] == ["P-001"]
+    assert [r["code"] for r in at_cut] == ["P-002"]
+
+
+def test_sample_orders_make_the_multi_ordered_report_non_empty(seeded):
+    seed.populate_sample_orders(seeded)
+
+    rows = services.get_multi_ordered_parts(seeded)
+
+    assert [(r["code"], r["order_count"], r["total_quantity"]) for r in rows] == [
+        ("P-001", 2, 30)
+    ]
