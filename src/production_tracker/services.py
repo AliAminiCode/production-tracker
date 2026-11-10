@@ -91,3 +91,25 @@ def complete_step(
             raise ValidationError("این کار فعال نیست یا قبلاً ثبت شده است.")
         db.activate_child_steps(conn, step["order_id"], step["step_id"])
         db.update_order_completed_at(conn, step["order_id"])
+
+
+def list_parts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Parts for the order form."""
+    return db.list_parts(conn)
+
+
+def list_workstations(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Workstations for the operator page."""
+    return db.list_workstations(conn)
+
+
+def list_operators(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Operators for the step form."""
+    return db.list_operators(conn)
+
+
+def list_active_steps(
+    conn: sqlite3.Connection, workstation_id: int
+) -> list[sqlite3.Row]:
+    """Active jobs waiting at one workstation."""
+    return db.list_active_steps(conn, workstation_id)

@@ -185,3 +185,24 @@ def update_order_completed_at(conn: sqlite3.Connection, order_id: int) -> int:
         (order_id, order_id, order_id, STATUS_DONE),
     )
     return cursor.rowcount
+
+
+def list_active_steps(
+    conn: sqlite3.Connection, workstation_id: int
+) -> list[sqlite3.Row]:
+    """Return the active steps of one workstation with order and part details."""
+    return conn.execute(
+        """
+        SELECT order_steps.order_step_id, order_steps.order_id,
+               parts.code, parts.name AS part_name,
+               production_orders.quantity,
+               opc_steps.step_no, opc_steps.description
+        FROM order_steps
+        JOIN opc_steps ON opc_steps.step_id = order_steps.step_id
+        JOIN production_orders ON production_orders.order_id = order_steps.order_id
+        JOIN parts ON parts.part_id = opc_steps.part_id
+        WHERE order_steps.status = ? AND opc_steps.workstation_id = ?
+        ORDER BY order_steps.order_id, opc_steps.step_no
+        """,
+        (STATUS_ACTIVE, workstation_id),
+    ).fetchall()
