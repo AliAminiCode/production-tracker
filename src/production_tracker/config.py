@@ -11,4 +11,5 @@ with open(PROJECT_ROOT / "config.toml", "rb") as f:
 
 DB_PATH: Path = PROJECT_ROOT / _settings["db_path"]
 DRAWINGS_DIR: Path = PROJECT_ROOT / _settings["drawings_dir"]
-LOG_FILE: Path = PROJECT_ROOT / "logs" / "app.log"
+LOG_FILE: Path = PROJECT_ROOT / _settings["log_file"]
+ASSETS_DIR: Path = PROJECT_ROOT / _settings["assets_dir"]

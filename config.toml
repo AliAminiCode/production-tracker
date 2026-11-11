@@ -1,2 +1,4 @@
 db_path = "production_tracker.db"
 drawings_dir = "drawings"
+assets_dir = "assets"
+log_file = "logs/app.log"
