@@ -1,0 +1,139 @@
+# Production Tracker
+
+A desktop app for tracking the production of machine parts, from order to completion. Every part has a fixed process plan (OPC) made of steps arranged as a tree. A production order creates one job per step, each operator records the quantities and times of the job at their workstation, and finishing a step unlocks the next one. Built with Python, [Flet](https://flet.dev) and SQLite, with a Persian (RTL) interface.
+
+## Features
+
+- **Tree-shaped process plan**: each step has at most one parent and may lead to several parallel branches. A step can only start after its parent is done.
+- **Production orders**: choosing a part and a quantity creates one job per plan step. Only the root step starts active, all others start locked.
+- **Operator form**: pick a workstation, see its active jobs, open the part's PDF drawing, and record output quantity, start time, end time and operator. The input quantity is not typed: it is the output of the parent step (the order quantity for the root step).
+- **Scrap tracking**: scrap of a step is `input - output`, stored implicitly and shown per step.
+- **Two reports**: completed orders (with the step-by-step trace, a visual step tree and delivered quantity) and frequently ordered parts.
+- **Transactional logic**: finishing a step, unlocking its children and closing the order happen in one database transaction.
+- **Small footprint**: standard-library `sqlite3` with no ORM, and `flet` for the UI.
+
+## Installation
+
+Requires **Windows**, **Python 3.12+** and [uv](https://docs.astral.sh/uv/).
+
+```bash
+git clone https://github.com/AliAminiCode/production-tracker.git
+cd production-tracker
+uv sync
+```
+
+## Quick Start
+
+```bash
+uv run python -m production_tracker.seed
+uv run production-tracker
+```
+
+The seed command creates `production_tracker.db` from `schema.sql` and fills it with sample data: five workstations, three operators, two parts (a linear chain and a tree with two parallel branches), and three sample orders. If the database file already exists, the script asks before deleting it.
+
+Run the commands from the project folder with `uv run`. Paths in `config.toml` are relative to the project root, and the database file is not stored in git, so the seed step is required on a fresh clone.
+
+The "show drawing" button opens the part's PDF from `drawings/` with the default Windows viewer (`os.startfile`), which is why the app is Windows-only.
+
+## Architecture
+
+The code has three layers. Only `db.py` contains SQL.
+
+```mermaid
+flowchart LR
+    ui["ui/ (Flet pages)"] --> services["services.py<br/>rules and transactions"]
+    services --> db["db.py<br/>all SQL"]
+    db --> sqlite[("SQLite")]
+```
+
+- **`ui/`** handles display and input only. It calls `services` and never imports `db`.
+- **`services.py`** validates input, raises `ValidationError` with a Persian message, and owns the transactions (`with conn:`).
+- **`db.py`** holds every query. Queries are parameterized and `PRAGMA foreign_keys = ON` is set on every connection.
+
+### Data model
+
+Six tables. `opc_steps` is the fixed plan of a part; `order_steps` is the execution of that plan for one order.
+
+```mermaid
+erDiagram
+    parts ||--o{ opc_steps : "has plan"
+    workstations ||--o{ opc_steps : "runs at"
+    opc_steps ||--o{ opc_steps : "parent of"
+    parts ||--o{ production_orders : "ordered as"
+    production_orders ||--o{ order_steps : "creates"
+    opc_steps ||--o{ order_steps : "instance of"
+    operators ||--o{ order_steps : "performs"
+
+    production_orders {
+        int order_id PK
+        int quantity
+        text ordered_at
+        text completed_at "NULL until the last step is done"
+    }
+    order_steps {
+        int order_step_id PK
+        text status "locked, active or done"
+        int input_qty
+        int output_qty "scrap = input_qty - output_qty"
+        text started_at
+        text finished_at
+    }
+```
+
+Key constraints: one root step per part (partial unique index), a `done` step must carry all its recorded values, and `0 <= output_qty <= input_qty`.
+
+## Key design decisions
+
+- **Tree without merging.** The plan is a tree, so parallel branches are modeled as different components of the same final unit. The order quantity is the number of final units, and the output of a parent is not split between its children.
+- **Delivered quantity is an upper bound.** It is `MIN(output_qty)` over the leaf steps (steps with no children). Individual pieces are not tracked, so the number is not claimed to be exact.
+- **`completed_at` is stored on purpose.** It is a deliberate copy of the last `finished_at`, written in the same transaction that finishes the last step. This keeps the completed-orders report a simple `WHERE completed_at IS NOT NULL`.
+- **The active check lives inside the `UPDATE`.** `WHERE status = 'active'` plus a `rowcount` check makes double submits impossible.
+- **No ORM.** There are few tables and the SQL and transactions stay explicit and easy to explain.
+
+## Jalali dates
+
+Times are picked with a Persian (Jalali) date picker plus a typed `HH:MM`, and shown with Persian digits. The database always stores Gregorian `YYYY-MM-DD HH:MM:SS`, so conversion happens only at the edge, in the UI.
+
+## Project structure
+
+```
+production-tracker/
+├─ src/production_tracker/
+│  ├─ __init__.py      # entry point and logging setup
+│  ├─ config.py        # reads config.toml and builds paths
+│  ├─ db.py            # connection and all SQL
+│  ├─ services.py      # business rules and transactions
+│  ├─ schema.sql       # tables, constraints, indexes
+│  ├─ seed.py          # creates the database with sample data
+│  └─ ui/              # Flet pages
+│     ├─ app.py            # window shell and sidebar
+│     ├─ operator_page.py  # pick a job and record its result
+│     ├─ orders_page.py    # create a production order
+│     ├─ reports_page.py   # completed orders, trace, frequent parts
+│     ├─ tree_layout.py    # pure layout of the step tree (no Flet)
+│     ├─ tree_view.py      # draws the tree with Flet
+│     ├─ widgets.py        # shared controls and display helpers
+│     ├─ theme.py          # colors, sizes, fonts
+│     └─ trace.py          # tagged log helpers
+├─ tests/              # pytest, in-memory database built from schema.sql
+├─ drawings/           # sample PDF drawings
+├─ assets/             # app icon and Vazirmatn fonts
+├─ config.toml         # database path, drawings and assets folders, log file
+└─ pyproject.toml
+```
+
+## Testing
+
+`pytest` runs against an in-memory database created from `schema.sql`. It covers the schema constraints, order creation, finishing a step (validation, unlocking children, filling `completed_at`, rollback on failure), both reports, the step trace, the seed data, and the tree layout and rendering.
+
+```bash
+uv run pytest
+uv run ruff check .
+uv run ruff format --check .
+```
+
+For the shape of the test suite and a table of what every test checks, see the [test guide](tests/README.md).
+
+## Not included yet
+
+Login and roles, CRUD forms for parts, workstations, operators and plans, steps with several prerequisites (DAG), partial deliveries, editing or deleting orders, Excel/PDF export, and multi-user or network use. The data model can grow in these directions (for example a dependency table for multiple prerequisites), but they were not needed for this project.
