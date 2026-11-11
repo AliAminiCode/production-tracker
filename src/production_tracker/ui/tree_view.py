@@ -1,0 +1,421 @@
+"""Flet rendering of a process tree: connector canvas below, step cards above.
+
+The positions come from tree_layout.compute_layout. Rows are read with
+row["key"], so both dicts and sqlite3.Row objects work.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from typing import Any
+
+import flet as ft
+import flet.canvas as cv
+
+from production_tracker.ui import theme
+from production_tracker.ui.tree_layout import Positions, Step, compute_layout
+
+FONT_FAMILY_FALLBACK: list[str] = ["Segoe UI"]
+
+PERSIAN_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+
+# Visual constants of the tree (card size and gaps are build_tree_view arguments).
+CANVAS_PADDING = 24
+CARD_BGCOLOR = "#FFFFFC"
+CARD_BORDER_COLOR = "#D9D7CF"
+CARD_RADIUS = 8
+CARD_PADDING = 12
+CARD_ROW_SPACING = 4
+CARD_SHADOW_COLOR = "#17000000"
+CARD_SHADOW_BLUR = 6
+ACCENT_WIDTH = 4
+CHIP_BGCOLOR = "#F1F0EA"
+DIVIDER_COLOR = "#E5E3DB"
+TEXT_COLOR = "#2B2B33"
+MUTED_TEXT_COLOR = "#6F6F78"
+SCRAP_COLOR = "#C2610A"
+CONNECTOR_COLOR = "#5A5A64"
+CONNECTOR_WIDTH = 2
+FONT_SIZE_CHIP = 10
+FONT_SIZE_BADGE = 10
+FONT_SIZE_WORKSTATION = 15
+FONT_SIZE_DESCRIPTION = 12
+FONT_SIZE_DETAIL = 10.5
+STATUS_COLORS: dict[str, str] = {
+    "locked": "#6E6E76",
+    "active": "#1D5FA8",
+    "done": "#1F6B45",
+}
+
+
+def build_tree_view(
+    steps: Sequence[Step],
+    node_width: float = 240,
+    node_height: float = 150,
+    h_gap: float = 32,
+    v_gap: float = 64,
+    on_step_click: Callable[[int], None] | None = None,
+) -> ft.Control:
+    """Build a two-layer tree: connector canvas below, step cards above.
+
+    The fonts in ``theme.FONT_FILES`` must be registered on the page before the tree
+    is shown.
+
+    The control is exactly as large as the tree and has no scrolling, so place it where
+    the page has room for its full size.
+    """
+    _validate_statuses(steps)
+    positions, width, height = compute_layout(
+        steps, node_width, node_height, h_gap, v_gap
+    )
+    padding = CANVAS_PADDING
+    stack_width = width + 2 * padding
+    stack_height = height + 2 * padding
+
+    canvas = cv.Canvas(
+        shapes=_build_connectors(steps, positions, node_width, node_height),
+        width=stack_width,
+        height=stack_height,
+    )
+    cards = [
+        _build_card(
+            step,
+            positions[step["step_no"]],
+            node_width,
+            node_height,
+            on_step_click,
+        )
+        for step in steps
+    ]
+    stack = ft.Stack(
+        controls=[canvas, *cards],
+        width=stack_width,
+        height=stack_height,
+    )
+    # No scrolling: the Stack has an exact size, so this Row is exactly as tall as the
+    # tree. It is centered when the tree is narrower than the box.
+    return ft.Row(
+        controls=[stack],
+        alignment=ft.MainAxisAlignment.CENTER,
+        vertical_alignment=ft.CrossAxisAlignment.START,
+    )
+
+
+def _build_connectors(
+    steps: Sequence[Step],
+    positions: Positions,
+    node_width: float,
+    node_height: float,
+) -> list[cv.Path]:
+    """Draw square elbow connectors from every parent down to its children."""
+    # Must equal the offset used in _build_card, or the lines miss the cards.
+    padding = CANVAS_PADDING
+    paint = ft.Paint(
+        color=CONNECTOR_COLOR,
+        stroke_width=CONNECTOR_WIDTH,
+        style=ft.PaintingStyle.STROKE,
+    )
+    children: dict[int, list[Step]] = {}
+    for step in steps:
+        parent_no = step["previous_step_no"]
+        if parent_no is not None:
+            children.setdefault(parent_no, []).append(step)
+
+    paths: list[cv.Path] = []
+    for parent_no, kids in children.items():
+        parent_x, parent_y = positions[parent_no]
+        start_x = parent_x + node_width / 2 + padding
+        start_y = parent_y + node_height + padding
+        child_top = positions[kids[0]["step_no"]][1] + padding
+        child_xs = [
+            positions[kid["step_no"]][0] + node_width / 2 + padding for kid in kids
+        ]
+
+        # Shape: a stem down from the parent, a horizontal bus at bus_y spanning the
+        # outer children, then a drop to each child. One child gets a straight line
+        # because its x equals the parent's x.
+        elements: list[Any] = [cv.Path.MoveTo(start_x, start_y)]
+        if len(kids) == 1:
+            elements.append(cv.Path.LineTo(child_xs[0], child_top))
+        else:
+            bus_y = (start_y + child_top) / 2
+            elements.append(cv.Path.LineTo(start_x, bus_y))
+            elements.append(cv.Path.MoveTo(min(child_xs), bus_y))
+            elements.append(cv.Path.LineTo(max(child_xs), bus_y))
+            for child_x in child_xs:
+                elements.append(cv.Path.MoveTo(child_x, bus_y))
+                elements.append(cv.Path.LineTo(child_x, child_top))
+        paths.append(cv.Path(elements=elements, paint=paint))
+    return paths
+
+
+def _click_handler(
+    step_no: int,
+    on_step_click: Callable[[int], None] | None,
+) -> Callable[[ft.Event[ft.Container]], None] | None:
+    """Return a handler that reports the clicked step number, or None without a callback."""
+    if on_step_click is None:
+        return None
+
+    def handle_click(event: ft.Event[ft.Container]) -> None:
+        on_step_click(step_no)
+
+    return handle_click
+
+
+def _build_card(
+    step: Step,
+    position: tuple[float, float],
+    node_width: float,
+    node_height: float,
+    on_step_click: Callable[[int], None] | None,
+) -> ft.Container:
+    """Build one absolutely positioned step card with its right-edge status accent."""
+    # Must equal the offset used in _build_connectors, or the lines miss the cards.
+    padding = CANVAS_PADDING
+    accent = STATUS_COLORS[step["status"]]
+    rows: list[ft.Control] = [
+        _card_header(step, accent),
+        _text(
+            step["workstation_name"],
+            size=FONT_SIZE_WORKSTATION,
+            weight=ft.FontWeight.BOLD,
+            max_lines=1,
+        ),
+        _text(
+            step["description"],
+            size=FONT_SIZE_DESCRIPTION,
+            color=MUTED_TEXT_COLOR,
+            max_lines=2,
+        ),
+    ]
+    if step["status"] == "done":
+        details = [
+            line
+            for line in (_operator_line(step), _quantity_line(step))
+            if line is not None
+        ]
+        if details:
+            rows.append(ft.Container(height=1, bgcolor=DIVIDER_COLOR))
+            rows.extend(details)
+
+    x, y = position
+    return ft.Container(
+        left=x + padding,
+        top=y + padding,
+        width=node_width,
+        height=node_height,
+        bgcolor=CARD_BGCOLOR,
+        border=ft.Border.all(1, CARD_BORDER_COLOR),
+        border_radius=CARD_RADIUS,
+        shadow=ft.BoxShadow(
+            spread_radius=0,
+            blur_radius=CARD_SHADOW_BLUR,
+            color=CARD_SHADOW_COLOR,
+            offset=ft.Offset(0, 1),
+        ),
+        clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+        on_click=_click_handler(step["step_no"], on_step_click),
+        content=ft.Row(
+            controls=[
+                ft.Container(
+                    content=ft.Column(
+                        controls=rows,
+                        spacing=CARD_ROW_SPACING,
+                        tight=True,
+                        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                    ),
+                    padding=CARD_PADDING,
+                    expand=True,
+                ),
+                ft.Container(width=ACCENT_WIDTH, bgcolor=accent),
+            ],
+            spacing=0,
+            vertical_alignment=ft.CrossAxisAlignment.STRETCH,
+        ),
+    )
+
+
+def _card_header(step: Step, accent: str) -> ft.Row:
+    """Build the step chip (right) and the status pill badge (left)."""
+    chip = ft.Container(
+        padding=ft.Padding.symmetric(horizontal=8, vertical=3),
+        bgcolor=CHIP_BGCOLOR,
+        border_radius=6,
+        content=_text(
+            f"مرحله {_fa(step['step_no'])}",
+            size=FONT_SIZE_CHIP,
+            color=TEXT_COLOR,
+            weight=ft.FontWeight.BOLD,
+        ),
+    )
+    dot = ft.Container(width=5, height=5, bgcolor=ft.Colors.WHITE, border_radius=3)
+    badge = ft.Container(
+        padding=ft.Padding.symmetric(horizontal=9, vertical=3),
+        bgcolor=accent,
+        border_radius=20,
+        content=ft.Row(
+            controls=[
+                _text(
+                    theme.STATUS_LABELS[step["status"]],
+                    size=FONT_SIZE_BADGE,
+                    color=ft.Colors.WHITE,
+                    weight=ft.FontWeight.BOLD,
+                ),
+                dot,
+            ],
+            spacing=5,
+            tight=True,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        ),
+    )
+    return ft.Row(
+        controls=[badge, chip],
+        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+    )
+
+
+def _operator_line(step: Step) -> ft.Text | None:
+    """Build the operator row (muted label, bold name), or None without an operator."""
+    operator = _operator_name(step)
+    if operator is None:
+        return None
+    size = FONT_SIZE_DETAIL
+    return _span_text(
+        [
+            ft.TextSpan(
+                "اپراتور: ", style=_span_style(size=size, color=MUTED_TEXT_COLOR)
+            ),
+            ft.TextSpan(
+                operator,
+                style=_span_style(
+                    size=size,
+                    color=TEXT_COLOR,
+                    weight=ft.FontWeight.BOLD,
+                ),
+            ),
+        ],
+    )
+
+
+def _quantity_line(step: Step) -> ft.Text | None:
+    """Build the input/output/scrap row, or None when quantities are unknown."""
+    input_qty = step["input_qty"]
+    output_qty = step["output_qty"]
+    if input_qty is None or output_qty is None:
+        return None
+    size = FONT_SIZE_DETAIL
+    text_color = TEXT_COLOR
+    spans = [
+        ft.TextSpan("ورودی ", style=_span_style(size=size, color=text_color)),
+        ft.TextSpan(
+            _fa(input_qty),
+            style=_span_style(size=size, color=text_color, weight=ft.FontWeight.BOLD),
+        ),
+        ft.TextSpan(" ← خروجی ", style=_span_style(size=size, color=text_color)),
+        ft.TextSpan(
+            _fa(output_qty),
+            style=_span_style(size=size, color=text_color, weight=ft.FontWeight.BOLD),
+        ),
+    ]
+    scrap_qty = step["scrap_qty"]
+    if scrap_qty is not None:
+        has_scrap = scrap_qty > 0
+        spans.extend(
+            [
+                ft.TextSpan(
+                    " · ضایعات ", style=_span_style(size=size, color=text_color)
+                ),
+                ft.TextSpan(
+                    _fa(scrap_qty),
+                    style=_span_style(
+                        size=size,
+                        color=SCRAP_COLOR if has_scrap else text_color,
+                        weight=ft.FontWeight.BOLD,
+                    ),
+                ),
+            ]
+        )
+    return _span_text(spans)
+
+
+def _font_family(weight: ft.FontWeight | None) -> str:
+    """Pick the configured face; Flet registers one static font file per family name."""
+    return theme.FONT_FAMILY_BOLD if weight == ft.FontWeight.BOLD else theme.FONT_FAMILY
+
+
+def _span_style(
+    *,
+    size: float,
+    color: str,
+    weight: ft.FontWeight | None = None,
+) -> ft.TextStyle:
+    """Build a text style carrying the configured font stack."""
+    return ft.TextStyle(
+        size=size,
+        color=color,
+        weight=weight,
+        font_family=_font_family(weight),
+        font_family_fallback=FONT_FAMILY_FALLBACK,
+    )
+
+
+def _span_text(spans: list[ft.TextSpan]) -> ft.Text:
+    """Build one right-aligned RTL line from mixed-style spans."""
+    return ft.Text(
+        spans=spans,
+        max_lines=1,
+        no_wrap=True,
+        overflow=ft.TextOverflow.ELLIPSIS,
+        rtl=True,
+        text_align=ft.TextAlign.RIGHT,
+        font_family=theme.FONT_FAMILY,
+        font_family_fallback=FONT_FAMILY_FALLBACK,
+    )
+
+
+def _operator_name(step: Step) -> str | None:
+    """Join the operator's name parts, or None when the step has no operator."""
+    parts = [part for part in (step["first_name"], step["last_name"]) if part]
+    return " ".join(parts) if parts else None
+
+
+def _fa(value: int | str) -> str:
+    """Render a number with Persian-Indic digits; display only, data stays unchanged."""
+    return str(value).translate(PERSIAN_DIGITS)
+
+
+def _text(
+    value: str,
+    *,
+    size: float,
+    color: str | None = None,
+    weight: ft.FontWeight | None = None,
+    max_lines: int | None = None,
+) -> ft.Text:
+    """Build a right-aligned Persian text line with the configured font stack."""
+    return ft.Text(
+        value,
+        size=size,
+        color=color if color is not None else TEXT_COLOR,
+        weight=weight,
+        max_lines=max_lines,
+        no_wrap=max_lines == 1,
+        overflow=ft.TextOverflow.ELLIPSIS if max_lines else ft.TextOverflow.CLIP,
+        rtl=True,
+        text_align=ft.TextAlign.RIGHT,
+        font_family=_font_family(weight),
+        font_family_fallback=FONT_FAMILY_FALLBACK,
+    )
+
+
+def _validate_statuses(steps: Sequence[Step]) -> None:
+    """Raise a clear ValueError when a row carries a status the renderer cannot draw."""
+    allowed = sorted(theme.STATUS_LABELS)
+    for step in steps:
+        status = step["status"]
+        if status not in theme.STATUS_LABELS:
+            raise ValueError(
+                f"step {step['step_no']} has unknown status {status!r}; expected one of {allowed}"
+            )
