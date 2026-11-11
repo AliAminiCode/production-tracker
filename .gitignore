@@ -23,3 +23,7 @@ logs/
 
 # Others
 my_test_outside_of_project/
+
+# Local files that are not part of the delivery
+src/production_tracker/ui/demo_services.py
+project-structure.txt
