@@ -1,8 +1,8 @@
 """Business logic and transactions. All SQL lives in db.py."""
 
 import sqlite3
-from pathlib import Path
 from datetime import datetime
+from pathlib import Path
 
 from production_tracker import db
 
@@ -97,6 +97,11 @@ def complete_step(
 def list_parts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     """Parts for the order form."""
     return db.list_parts(conn)
+
+
+def list_opc_steps(conn: sqlite3.Connection, part_id: int) -> list[sqlite3.Row]:
+    """Process-plan steps of one part, for the preview on the order page."""
+    return db.get_opc_steps(conn, part_id)
 
 
 def list_workstations(conn: sqlite3.Connection) -> list[sqlite3.Row]:
