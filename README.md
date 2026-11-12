@@ -12,6 +12,20 @@ A desktop app for tracking the production of machine parts, from order to comple
 - **Transactional logic**: finishing a step, unlocking its children and closing the order happen in one database transaction.
 - **Small footprint**: standard-library `sqlite3` with no ORM, and `flet` for the UI.
 
+## Screenshots
+
+<table>
+  <tr>
+    <td width="33%"><img src="images/operator.png" alt="Operator page"></td>
+    <td width="33%"><img src="images/new-order.png" alt="Order registration"></td>
+    <td width="34%" rowspan="2"><img src="images/order-trace.png" alt="Order trace with step tree"></td>
+  </tr>
+  <tr>
+    <td width="33%"><img src="images/completed-orders.png" alt="Completed orders"></td>
+    <td width="33%"><img src="images/multi-ordered-parts.png" alt="Frequently ordered parts"></td>
+  </tr>
+</table>
+
 ## Installation
 
 Requires **Windows**, **Python 3.12+** and [uv](https://docs.astral.sh/uv/).
