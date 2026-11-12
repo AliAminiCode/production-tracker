@@ -1,5 +1,7 @@
 # Test guide
 
+🇬🇧 English · [🇮🇷 فارسی](README.fa.md)
+
 All tests run with `pytest` against a **real SQLite database in memory** (`:memory:`), built from the real `schema.sql`. Nothing is faked except in three rollback tests (see below).
 
 ```bash

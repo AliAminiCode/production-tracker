@@ -1,0 +1,201 @@
+# راهنمای تست
+
+[🇬🇧 English](README.md) · 🇮🇷 فارسی
+
+همه‌ی تست‌ها با `pytest` و روی یک **دیتابیس واقعی SQLite در حافظه** (`:memory:`) اجرا می‌شوند که از `schema.sql` واقعی ساخته شده است. هیچ چیزی جعلی (fake) نیست، به‌جز در سه تست rollback (پایین‌تر را ببینید).
+
+```bash
+uv run pytest            # run everything
+uv run pytest -v         # one line per test
+uv run pytest tests/test_complete_step.py   # one file
+uv run pytest --collect-only -q             # list tests without running them
+```
+
+## شکل مجموعه‌ی تست‌ها
+
+این مجموعه یک هرم تست کلاسیک نیست. قوانین کسب‌وکار و SQL اینجا به‌هم گره خورده‌اند (قیدها، تراکنش‌ها، کوئری‌های گزارش)، پس mock کردن دیتابیس تقریباً چیزی را ثابت نمی‌کند. بیشترین وزن در لایه‌ی میانی است: کد واقعی `services` روی دیتابیس واقعی.
+
+| لایه | چه چیزی را بررسی می‌کند | فایل‌ها |
+|---|---|---|
+| **Schema** | قیدهای دیتابیس مستقیم با SQL، بدون `services` | `test_schema.py` |
+| **توابع `db`** | فقط توابع درج و خواندن | `test_db_insert.py`, `test_db_read.py` |
+| **`services` روی دیتابیس واقعی** (بزرگ‌ترین لایه) | قوانین، تراکنش‌ها و گزارش‌ها، با `db` و SQLite با هم | `test_create_order.py`, `test_complete_step.py`, `test_list_active_steps.py`, `test_expected_input_qty.py`, `test_get_drawing_path.py`, `test_multi_ordered_parts.py`, `test_completed_orders.py`, `test_order_trace.py` |
+| **Seed** | داده‌ی نمونه و سفارش‌های نمونه که از طریق `services` ساخته می‌شوند | `test_seed.py` |
+| **چیدمان درخت** | تابع خالص چیدمان، به‌علاوه‌ی استفاده‌ی آن روی ردیف‌های واقعی trace | `test_tree_layout.py` |
+| **رندر درخت** | `build_tree_view` از ردیف‌های واقعی trace یک کنترل Flet می‌سازد | `test_tree_view.py` |
+| **صفحه‌های UI** | اینجا پوشش داده نشده‌اند | — |
+
+بیشتر این‌ها تست‌های یکپارچگی سبک‌اند: چند لایه‌ی واقعی که با هم کار می‌کنند. تست‌های واحد خالص در `test_tree_layout.py` هستند (بدون Flet و بدون SQL)؛ فقط آخرین تست آن ردیف‌های واقعی `sqlite3.Row` را به آن می‌دهد.
+
+تنها جعلی‌ها سه تست rollback‌اند که با `monkeypatch` یک تابع `db` را در میانه‌ی کار شکست می‌دهند. دیتابیس باز هم واقعی است، چون هدف اثبات این است که تراکنش واقعی هیچ داده‌ی نیمه‌نوشته‌ای باقی نمی‌گذارد.
+
+## راه‌اندازی مشترک (`conftest.py`)
+
+| Fixture | چه چیزی می‌دهد |
+|---|---|
+| `conn` | یک دیتابیس خالی تازه در حافظه با اسکیما. بعد از هر تست بسته می‌شود. |
+| `seeded` | `conn` به‌علاوه‌ی تعریف‌های نمونه‌ی commit‌شده (۵ ایستگاه، ۳ اپراتور، ۲ قطعه). **بدون سفارش.** |
+
+قطعه‌های نمونه‌ای که در تست‌های زیادی استفاده می‌شوند:
+
+- `P-001`: یک زنجیره‌ی ۴ مرحله‌ای (برش، CNC، رنگ‌کاری، مونتاژ).
+- `P-002`: یک درخت. برش، بعد CNC، بعد دو شاخه‌ی موازی (رنگ‌کاری و پولیش) که هر دو برگ‌اند.
+
+helperهای کوچکی مثل `_part_id`، `_new_order` و `_order_step_id` عمداً در هر فایل تکرار شده‌اند. fixture نیستند، پس هر فایل را می‌شود جداگانه خواند.
+
+## فایل به فایل
+
+### `test_schema.py`: قیدهای دیتابیس
+
+ردیف‌های خام را با SQL درج می‌کند و بررسی می‌کند که خود اسکیما داده‌ی بد را رد کند. `services` دخیل نیست.
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_foreign_keys_are_enforced` | سفارش برای قطعه‌ای که وجود ندارد رد می‌شود (`PRAGMA foreign_keys` روشن است). |
+| `test_second_root_step_for_same_part_is_rejected` | یک قطعه فقط یک مرحله‌ی ریشه می‌تواند داشته باشد (partial unique index). |
+| `test_new_order_has_no_completion_time` | سفارش تازه `completed_at = NULL` دارد. |
+| `test_done_step_with_all_values_is_accepted` | مرحله‌ی `done` با همه‌ی مقادیر پذیرفته می‌شود (کنترل مثبت). |
+| `test_done_step_must_have_all_recorded_values` | مرحله‌ی `done` که همه‌ی مقادیرش خالی است رد می‌شود. |
+| `test_done_step_without_output_qty_is_rejected` | مرحله‌ی `done` که فقط `output_qty` ندارد رد می‌شود. |
+| `test_output_qty_cannot_exceed_input_qty` | `output_qty > input_qty` رد می‌شود. |
+| `test_output_qty_cannot_be_negative` | `output_qty` منفی رد می‌شود. |
+| `test_finish_time_before_start_time_is_rejected` | `finished_at` زودتر از `started_at` رد می‌شود. |
+
+### `test_db_insert.py`: توابع درج
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_insert_definitions_and_opc_tree` | `insert_workstation/operator/part/opc_step` همان چیزی را که می‌گیرند ذخیره می‌کنند، و مرحله‌ی فرزند به والدش اشاره می‌کند در حالی که ریشه `NULL` دارد. |
+
+### `test_db_read.py`: توابع خواندن
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_list_functions_return_sorted_rows` | `list_workstations`، `list_operators` و `list_parts` ردیف‌ها را به ترتیب مستندشده برمی‌گردانند. |
+| `test_get_part_returns_row_or_none` | `get_part` ردیف را برمی‌گرداند، یا برای id ناشناس `None`. |
+| `test_get_opc_steps_returns_only_that_part_in_step_order` | `get_opc_steps` فقط مرحله‌های قطعه‌ی داده‌شده را به ترتیب `step_no` برمی‌گرداند. |
+
+### `test_create_order.py`: F1، ثبت سفارش
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_create_order_creates_one_step_per_opc_step` | سفارش با تعداد و زمانش ذخیره می‌شود، `completed_at` خالی است و به‌ازای هر مرحله‌ی OPC یک مرحله‌ی سفارش وجود دارد. |
+| `test_only_root_step_starts_active` (۲ حالت: `P-001`, `P-002`) | فقط مرحله‌ی ریشه `active` است؛ بقیه `locked`اند. |
+| `test_part_without_opc_cannot_be_ordered` | قطعه‌ی بدون OPC با `ValidationError` رد می‌شود؛ هیچ سفارشی ذخیره نمی‌شود. |
+| `test_non_positive_quantity_is_rejected` (۲ حالت: `0`, `-3`) | تعداد صفر یا منفی رد می‌شود؛ هیچ سفارشی ذخیره نمی‌شود. |
+| `test_unknown_part_is_rejected` | id قطعه‌ی ناشناس رد می‌شود. |
+| `test_failure_midway_leaves_no_partial_order` | **Rollback.** درج مرحله‌ی دوم عمداً شکست می‌خورد؛ بعد از آن نه سفارشی هست و نه مرحله‌ی سفارشی. |
+
+### `test_complete_step.py`: F2، پایان مرحله
+
+هسته‌ی پروژه. اعتبارسنجی، تراکنش و `completed_at` را پوشش می‌دهد.
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_complete_step_records_values_and_marks_done` | تعدادها، زمان‌ها و اپراتور ذخیره می‌شوند و وضعیت `done` می‌شود. |
+| `test_completing_a_step_activates_only_its_child` | در یک زنجیره فقط مرحله‌ی بعدی `active` می‌شود؛ بقیه `locked` می‌مانند. |
+| `test_step_with_two_children_activates_both` | در قطعه‌ی درختی، پایان CNC هر دو شاخه‌ی موازی را فعال می‌کند. |
+| `test_locked_step_cannot_be_completed` | مرحله‌ی `locked` رد می‌شود و `locked` می‌ماند. |
+| `test_step_cannot_be_completed_twice` | ثبت دوم رد می‌شود و مقادیر اول حفظ می‌شوند (شرط `active` داخل `UPDATE` است). |
+| `test_invalid_values_are_rejected` (۷ حالت) | هر حالت یک مقدار معتبر را خراب می‌کند: ورودی صفر، خروجی بیشتر از ورودی، خروجی منفی، بدون اپراتور، پایان قبل از شروع، پایان قبل از زمان سفارش، متن زمان نامعتبر. هر کدام رد می‌شود و مرحله `active` می‌ماند. |
+| `test_unknown_order_step_is_rejected` | id مرحله‌ی سفارش ناشناس رد می‌شود. |
+| `test_failure_after_marking_done_rolls_back` | **Rollback.** باز کردن فرزندها شکست می‌خورد؛ مرحله هنوز `active` است و `output_qty` هنوز خالی است. |
+| `test_completed_at_is_filled_only_by_the_last_step` | `completed_at` بعد از مرحله‌های ۱ تا ۳ خالی می‌ماند و مرحله‌ی ۴ آن را با `finished_at` خودش پر می‌کند. |
+| `test_tree_order_completes_after_both_branches_with_latest_finish` | در قطعه‌ی درختی سفارش فقط بعد از هر دو شاخه بسته می‌شود و `completed_at` برابر دیرترین `finished_at` است. |
+| `test_completing_one_order_does_not_touch_another` | بستن یک سفارش، سفارش دیگری از همان قطعه را باز می‌گذارد. |
+| `test_failure_while_filling_completed_at_rolls_back_the_last_step` | **Rollback.** پر کردن `completed_at` شکست می‌خورد؛ آخرین مرحله به `active` برمی‌گردد و `completed_at` خالی می‌ماند. |
+
+### `test_list_active_steps.py`: داده‌ی صفحه‌ی اپراتور
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_new_order_shows_only_its_root_step_at_its_workstation` | سفارش تازه فقط در ایستگاه مرحله‌ی ریشه دیده می‌شود، با سفارش، قطعه، تعداد و شرح درست. |
+| `test_finished_step_moves_to_the_next_workstation` | بعد از پایان مرحله‌ی ۱، کار از ایستگاه برش می‌رود و در CNC ظاهر می‌شود. |
+| `test_parallel_branches_appear_at_their_own_workstations` | دو شاخه‌ی موازی در ایستگاه‌های رنگ‌کاری و پولیش دیده می‌شوند. |
+| `test_active_steps_are_ordered_by_order_id` | کارهای یک ایستگاه بر اساس شماره‌ی سفارش مرتب‌اند. |
+| `test_list_functions_return_the_seed_data` | `list_parts`، `list_workstations` و `list_operators` به‌ترتیب ۲، ۵ و ۳ ردیف‌ seed را برمی‌گردانند. |
+
+### `test_expected_input_qty.py`: ورودی مرحله از خروجی والد می‌آید
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_root_step_input_is_the_order_quantity` | ورودی مورد انتظار مرحله‌ی ریشه برابر تعداد سفارش است. |
+| `test_next_step_input_is_the_output_of_the_previous_step` | وقتی یک مرحله تمام شود، ورودی مورد انتظار مرحله‌ی بعد برابر خروجی آن است. |
+| `test_input_follows_the_chain_through_several_steps` | همین قاعده مرحله به مرحله در طول یک زنجیره برقرار است. |
+| `test_both_parallel_branches_get_the_parent_output` | در قطعه‌ی درختی، هر دو شاخه‌ی موازی کل خروجی والد مشترکشان را می‌گیرند (تقسیم نمی‌شود). |
+
+### `test_get_drawing_path.py`: دکمه‌ی PDF
+
+از `tmp_path` در pytest به‌عنوان پوشه‌ی نقشه‌ها استفاده می‌کند، پس به PDF واقعی نیازی نیست.
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_returns_full_path_of_the_existing_drawing` | نتیجه برابر پوشه‌ی نقشه‌ها به‌علاوه‌ی نام فایل قطعه است. |
+| `test_each_part_gets_its_own_drawing` | `P-002` فایل `wheel_frame.pdf` را می‌گیرد. |
+| `test_missing_drawing_file_is_rejected` | فایل گم‌شده `ValidationError` می‌دهد، نه کرش. |
+| `test_unknown_order_step_is_rejected` | id مرحله‌ی سفارش ناشناس رد می‌شود. |
+
+### `test_multi_ordered_parts.py`: گزارش F4
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_part_ordered_twice_is_listed_with_count_and_total` | قطعه‌ای که دو بار سفارش شده، تعداد سفارش (۲) و مجموع تعداد (۸) را نشان می‌دهد. |
+| `test_part_ordered_once_is_not_listed` | قطعه‌های با یک سفارش پنهان‌اند. |
+| `test_parts_without_orders_are_not_listed` | بدون سفارش، گزارش خالی است. |
+| `test_parts_are_sorted_by_order_count_then_code` | مرتب بر اساس تعداد سفارش (نزولی)، بعد بر اساس کد. |
+
+### `test_completed_orders.py`: گزارش F3، فهرست
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_only_completed_orders_are_listed` | فقط سفارش‌های دارای `completed_at` می‌آیند، با قطعه، تعداد و زمان تکمیل درست. |
+| `test_no_completed_orders_returns_empty_list` | سفارشی که هنوز در جریان است فهرست خالی می‌دهد. |
+| `test_chain_delivered_qty_is_the_last_step_output` | در یک زنجیره، تعداد تحویل‌شده برابر خروجی آخرین مرحله است (۴۵). |
+| `test_tree_delivered_qty_is_the_minimum_of_the_leaves` | در درخت، تعداد تحویل‌شده برابر کوچک‌تر خروجی دو برگ است (`MIN(40, 45) = 40`). این حد بالا است، نه شمارش دقیق. |
+| `test_latest_completion_comes_first` | تازه‌ترین سفارش تکمیل‌شده اول فهرست می‌آید. |
+
+### `test_order_trace.py`: گزارش F3، جزئیات سفارش
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_chain_trace_lists_steps_in_order_with_scrap` | مرحله‌ها به ترتیب `step_no` می‌آیند، با شماره‌ی مرحله‌ی قبلی، ضایعات (`input - output`)، ایستگاه، شرح، اپراتور و زمان‌ها. |
+| `test_tree_trace_shows_the_shared_previous_step` | هر دو شاخه‌ی موازی مرحله‌ی ۲ را به‌عنوان مرحله‌ی قبلی نشان می‌دهند. |
+| `test_unfinished_steps_have_no_operator_or_scrap` | مرحله‌هایی که هنوز تمام نشده‌اند اپراتور و ضایعات ندارند. |
+| `test_unknown_order_is_rejected` | id سفارش ناشناس `ValidationError` می‌دهد. |
+
+### `test_seed.py`: داده‌ی نمونه
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_populate_definitions_creates_expected_rows` | ۵ ایستگاه، ۳ اپراتور و ۲ قطعه. |
+| `test_second_part_has_two_parallel_branches` | هر دو قطعه ۴ مرحله دارند و مرحله‌ی CNC در `P-002` دو فرزند دارد. |
+| `test_sample_drawing_files_exist` | فایل PDF هر قطعه در پوشه‌ی واقعی `drawings/` وجود دارد. این تنها تستی است که به فایل‌سیستم واقعی دست می‌زند. |
+| `test_sample_orders_include_one_completed_order_with_scrap` | یک سفارش تکمیل‌شده، تعداد تحویل‌شده ۱۸، ضایعات هر مرحله `[0, 1, 0, 1]`. |
+| `test_sample_orders_leave_the_other_two_waiting_at_the_right_stations` | یک سفارش در CNC منتظر است (`P-001`) و یکی در برش (`P-002`). |
+| `test_sample_orders_make_the_multi_ordered_report_non_empty` | `P-001` در گزارش با ۲ سفارش و مجموع ۳۰ دیده می‌شود. |
+
+### `test_tree_layout.py`: چیدمان خالص درخت روند
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_chain_positions` | زنجیره در یک ستون می‌ماند و هر مرحله یک ردیف پایین‌تر از قبلی است. |
+| `test_binary_tree_positions` | برگ‌ها ستون‌های متوالی را پر می‌کنند (بزرگ‌ترین `step_no` در چپ‌ترین ستون) و هر والد بالای وسط فرزندان بیرونی‌اش قرار می‌گیرد. |
+| `test_two_roots_raise_value_error` | دو مرحله‌ی بدون والد رد می‌شود. |
+| `test_missing_parent_raises_value_error` | مرحله‌ای که به والد ناشناس اشاره می‌کند رد می‌شود. |
+| `test_unbalanced_tree_positions` | شاخه‌ی تک‌برگی کنار شاخه‌ی سه‌برگی: برگ‌ها از راست به چپ چیده می‌شوند و والدها وسط می‌مانند. |
+| `test_fork_after_a_chain_positions` | زنجیره‌ای که به دو برگ منشعب می‌شود (شکل `P-002`). |
+| `test_layout_accepts_real_trace_rows` | ردیف‌های `sqlite3.Row` خروجی `get_order_trace` به‌عنوان ورودی چیدمان کار می‌کنند. |
+
+### `test_tree_view.py`: رندر Flet (بدون نیاز به page)
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_tree_builds_from_real_rows_with_done_steps` (۲ حالت: `P-001`, `P-002`) | ردیف‌های واقعی trace که مرحله‌ی `done` دارند یک کنترل Flet می‌سازند. |
+| `test_unknown_status_is_rejected` | وضعیتی که رندر نمی‌تواند بکشد `ValueError` می‌دهد. |
+
+## قراردادها
+
+- هر مفهوم `services` فایل تست خودش را دارد.
+- هر تست یک حالت معتبر می‌سازد و فقط یک مقدار را خراب می‌کند، تا دقیقاً روی همان قاعده شکست بخورد.
+- تست‌ها می‌توانند برای آماده‌سازی یا بررسی داده مستقیم SQL بنویسند. فقط `ui/` و `services.py` اجازه‌ی داشتن SQL ندارند.
+- تست‌های rollback تابع را در ماژول `db` patch می‌کنند، که کار می‌کند چون `services` آن را به‌صورت `db.<name>` صدا می‌زند.
