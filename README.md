@@ -1,5 +1,7 @@
 # Production Tracker
 
+🇬🇧 English · [🇮🇷 فارسی](README.fa.md)
+
 A desktop app for tracking the production of machine parts, from order to completion. Every part has a fixed process plan (OPC) made of steps arranged as a tree. A production order creates one job per step, each operator records the quantities and times of the job at their workstation, and finishing a step unlocks the next one. Built with Python, [Flet](https://flet.dev) and SQLite, with a Persian (RTL) interface.
 
 ## Features

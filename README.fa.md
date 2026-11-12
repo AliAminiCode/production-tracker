@@ -1,0 +1,155 @@
+# ردیاب تولید (Production Tracker)
+
+[🇬🇧 English](README.md) · 🇮🇷 فارسی
+
+یک برنامه‌ی دسکتاپ برای ردیابی تولید قطعات ماشین‌آلات، از ثبت سفارش تا تکمیل آن. هر قطعه یک روند تولید ثابت (OPC) دارد که از مرحله‌هایی با ساختار درختی ساخته شده است. با ثبت یک سفارش تولید، برای هر مرحله یک کار ساخته می‌شود، اپراتور هر ایستگاه تعداد و زمان‌های کار خودش را ثبت می‌کند و با پایان یک مرحله، مرحله‌ی بعد باز می‌شود. ساخته‌شده با Python، [Flet](https://flet.dev) و SQLite، با رابط کاربری فارسی (راست‌به‌چپ).
+
+## امکانات
+
+- **روند تولید درختی**: هر مرحله حداکثر یک والد دارد و می‌تواند به چند شاخه‌ی موازی برسد. هر مرحله فقط بعد از پایان والدش شروع می‌شود.
+- **سفارش تولید**: با انتخاب قطعه و تعداد، برای هر مرحله‌ی روند یک کار ساخته می‌شود. فقط مرحله‌ی ریشه فعال شروع می‌شود و بقیه قفل‌اند.
+- **فرم اپراتور**: انتخاب ایستگاه، دیدن کارهای فعال آن، باز کردن نقشه‌ی PDF قطعه و ثبت تعداد خروجی، زمان شروع، زمان پایان و اپراتور. تعداد ورودی تایپ نمی‌شود: برابر خروجی مرحله‌ی والد است (برای مرحله‌ی ریشه، تعداد سفارش).
+- **پیگیری ضایعات**: ضایعات هر مرحله برابر `ورودی - خروجی` است؛ جدا ذخیره نمی‌شود و برای هر مرحله نمایش داده می‌شود.
+- **دو گزارش**: سفارش‌های تکمیل‌شده (با جزئیات مرحله‌به‌مرحله، نمای درختی و تعداد تحویل‌شده) و قطعات پرسفارش.
+- **منطق تراکنشی**: پایان یک مرحله، باز شدن مرحله‌های بعدی و بستن سفارش در یک تراکنش دیتابیس انجام می‌شود.
+- **سبک و ساده**: `sqlite3` کتابخانه‌ی استاندارد بدون ORM، و `flet` برای رابط کاربری.
+
+## تصاویر
+
+<table>
+  <tr>
+    <td width="33%"><img src="images/operator.png" alt="صفحه‌ی اپراتور"></td>
+    <td width="33%"><img src="images/new-order.png" alt="ثبت سفارش"></td>
+    <td width="34%" rowspan="2"><img src="images/order-trace.png" alt="روند سفارش با نمای درختی"></td>
+  </tr>
+  <tr>
+    <td width="33%"><img src="images/completed-orders.png" alt="سفارش‌های تکمیل‌شده"></td>
+    <td width="33%"><img src="images/multi-ordered-parts.png" alt="قطعات پرسفارش"></td>
+  </tr>
+</table>
+
+## نصب
+
+نیازمند **ویندوز**، **Python 3.12+** و [uv](https://docs.astral.sh/uv/).
+
+```bash
+git clone https://github.com/AliAminiCode/production-tracker.git
+cd production-tracker
+uv sync
+```
+
+## شروع سریع
+
+```bash
+uv run python -m production_tracker.seed
+uv run production-tracker
+```
+
+دستور seed فایل `production_tracker.db` را از `schema.sql` می‌سازد و داده‌ی نمونه در آن می‌ریزد: پنج ایستگاه، سه اپراتور، دو قطعه (یک زنجیره‌ی خطی و یک درخت با دو شاخه‌ی موازی) و سه سفارش نمونه. اگر فایل دیتابیس از قبل وجود داشته باشد، اسکریپت پیش از حذف آن می‌پرسد.
+
+دستورها را از پوشه‌ی پروژه و با `uv run` اجرا کنید. مسیرهای `config.toml` نسبت به ریشه‌ی پروژه‌اند و فایل دیتابیس در git نیست، پس روی یک کلون تازه اجرای seed لازم است.
+
+دکمه‌ی «نمایش نقشه» فایل PDF قطعه را از `drawings/` با برنامه‌ی پیش‌فرض ویندوز باز می‌کند (`os.startfile`)؛ به همین دلیل برنامه فقط روی ویندوز اجرا می‌شود.
+
+## معماری
+
+کد سه لایه دارد. فقط `db.py` شامل SQL است.
+
+```mermaid
+flowchart LR
+    ui["ui/ (Flet pages)"] --> services["services.py<br/>rules and transactions"]
+    services --> db["db.py<br/>all SQL"]
+    db --> sqlite[("SQLite")]
+```
+
+- **`ui/`** فقط نمایش و ورودی را انجام می‌دهد. `services` را صدا می‌زند و هرگز `db` را import نمی‌کند.
+- **`services.py`** ورودی را اعتبارسنجی می‌کند، خطای `ValidationError` را با پیام فارسی می‌دهد و تراکنش‌ها (`with conn:`) را مدیریت می‌کند.
+- **`db.py`** همه‌ی کوئری‌ها را دارد. کوئری‌ها پارامتری‌اند و `PRAGMA foreign_keys = ON` روی هر اتصال فعال می‌شود.
+
+### مدل داده
+
+شش جدول. `opc_steps` روند ثابت یک قطعه است و `order_steps` اجرای آن روند برای یک سفارش.
+
+```mermaid
+erDiagram
+    parts ||--o{ opc_steps : "has plan"
+    workstations ||--o{ opc_steps : "runs at"
+    opc_steps ||--o{ opc_steps : "parent of"
+    parts ||--o{ production_orders : "ordered as"
+    production_orders ||--o{ order_steps : "creates"
+    opc_steps ||--o{ order_steps : "instance of"
+    operators ||--o{ order_steps : "performs"
+
+    production_orders {
+        int order_id PK
+        int quantity
+        text ordered_at
+        text completed_at "NULL until the last step is done"
+    }
+    order_steps {
+        int order_step_id PK
+        text status "locked, active or done"
+        int input_qty
+        int output_qty "scrap = input_qty - output_qty"
+        text started_at
+        text finished_at
+    }
+```
+
+قیدهای کلیدی: هر قطعه فقط یک مرحله‌ی ریشه دارد (partial unique index)، مرحله‌ی `done` باید همه‌ی مقادیر ثبت‌شده را داشته باشد، و `0 <= output_qty <= input_qty`.
+
+## تصمیم‌های طراحی
+
+- **درخت بدون ادغام.** روند یک درخت است، پس شاخه‌های موازی اجزای مختلف یک واحد نهایی مدل شده‌اند. تعداد سفارش برابر تعداد واحد نهایی است و خروجی والد بین فرزندانش تقسیم نمی‌شود.
+- **تعداد تحویل‌شده حد بالا است.** برابر `MIN(output_qty)` مرحله‌های بدون فرزند (برگ‌ها) است. تک‌تک قطعه‌ها ردیابی نمی‌شوند، پس این عدد دقیق ادعا نشده است.
+- **`completed_at` عمداً ذخیره می‌شود.** کپی عمدی آخرین `finished_at` است و در همان تراکنشی نوشته می‌شود که آخرین مرحله را تمام می‌کند. این کار گزارش تکمیل‌شده‌ها را به یک `WHERE completed_at IS NOT NULL` ساده تبدیل می‌کند.
+- **شرط فعال بودن داخل `UPDATE` است.** `WHERE status = 'active'` به‌علاوه‌ی بررسی `rowcount` ثبت دوباره با دابل‌کلیک را غیرممکن می‌کند.
+- **بدون ORM.** جدول‌ها کم‌اند و SQL و تراکنش‌ها شفاف و قابل‌توضیح می‌مانند.
+
+## تاریخ شمسی
+
+زمان‌ها با انتخاب‌گر تاریخ شمسی به‌علاوه‌ی `HH:MM` تایپ‌شده وارد می‌شوند و با ارقام فارسی نمایش داده می‌شوند. دیتابیس همیشه تاریخ میلادی با قالب `YYYY-MM-DD HH:MM:SS` ذخیره می‌کند، پس تبدیل فقط در مرز برنامه، یعنی در UI، انجام می‌شود.
+
+## ساختار پروژه
+
+```
+production-tracker/
+├─ src/production_tracker/
+│  ├─ __init__.py      # entry point and logging setup
+│  ├─ config.py        # reads config.toml and builds paths
+│  ├─ db.py            # connection and all SQL
+│  ├─ services.py      # business rules and transactions
+│  ├─ schema.sql       # tables, constraints, indexes
+│  ├─ seed.py          # creates the database with sample data
+│  └─ ui/              # Flet pages
+│     ├─ app.py            # window shell and sidebar
+│     ├─ operator_page.py  # pick a job and record its result
+│     ├─ orders_page.py    # create a production order
+│     ├─ reports_page.py   # completed orders, trace, frequent parts
+│     ├─ tree_layout.py    # pure layout of the step tree (no Flet)
+│     ├─ tree_view.py      # draws the tree with Flet
+│     ├─ widgets.py        # shared controls and display helpers
+│     ├─ theme.py          # colors, sizes, fonts
+│     └─ trace.py          # tagged log helpers
+├─ tests/              # pytest, in-memory database built from schema.sql
+├─ drawings/           # sample PDF drawings
+├─ assets/             # app icon and Vazirmatn fonts
+├─ config.toml         # database path, drawings and assets folders, log file
+└─ pyproject.toml
+```
+
+## تست
+
+`pytest` روی یک دیتابیس در حافظه که از `schema.sql` ساخته می‌شود اجرا می‌شود. قیدهای اسکیما، ثبت سفارش، پایان مرحله (اعتبارسنجی، باز شدن فرزندها، پر شدن `completed_at`، rollback در خطا)، هر دو گزارش، روند مرحله‌ها، داده‌ی seed و چیدمان و رندر درخت را پوشش می‌دهد.
+
+```bash
+uv run pytest
+uv run ruff check .
+uv run ruff format --check .
+```
+
+برای شکل مجموعه‌ی تست‌ها و جدول چیزی که هر تست بررسی می‌کند، [راهنمای تست](tests/README.fa.md) را ببینید.
+
+## فعلاً شامل نیست
+
+ورود به سیستم و نقش‌ها، فرم‌های CRUD برای قطعه، ایستگاه، اپراتور و روند تولید، مرحله‌های با چند پیش‌نیاز (DAG)، تحویل بخشی، ویرایش یا حذف سفارش، خروجی Excel/PDF، و استفاده‌ی چندکاربره یا شبکه‌ای. مدل داده می‌تواند در این جهت‌ها گسترش یابد (مثلاً با یک جدول وابستگی برای چند پیش‌نیاز)، ولی برای این پروژه لازم نبودند.
