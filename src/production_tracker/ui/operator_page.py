@@ -169,6 +169,32 @@ def _check_output_qty(raw: str | None, input_qty: int) -> tuple[int | None, str 
     return value, None
 
 
+def _previous_step_finish(services, conn, job) -> tuple[int | None, str | None]:
+    """Return (step_no, finished_at) of the job's parent step; (None, None) for the root."""
+    rows = services.get_order_trace(conn, job["order_id"])
+    by_step_no = {row["step_no"]: row for row in rows}
+    previous_no = by_step_no[job["step_no"]]["previous_step_no"]
+    if previous_no is None:
+        return None, None
+    return previous_no, by_step_no[previous_no]["finished_at"]
+
+
+def _check_start_after_previous(
+    started_at: str, previous_no: int | None, previous_finished_at: str | None
+) -> str | None:
+    """Return a Persian message if the start is earlier than the parent's finish."""
+    if previous_finished_at is None:
+        return None
+    # Both texts use 'YYYY-MM-DD HH:MM:SS', so comparing them as text is safe.
+    if started_at < previous_finished_at:
+        return (
+            "زمان شروع نمی‌تواند قبل از زمان پایان مرحله‌ی قبلی "
+            f"(مرحله‌ی {w.to_persian_digits(previous_no)}، "
+            f"{w.to_persian_digits(w.to_jalali_text(previous_finished_at))}) باشد."
+        )
+    return None
+
+
 def _completion_message(services, conn, job) -> str:
     """Build the success text: which steps were unlocked, or that the order is done."""
     rows = services.get_order_trace(conn, job["order_id"])
@@ -277,6 +303,7 @@ def build_operator_page(page: ft.Page, services, conn) -> ft.Control:
     def build_form(job) -> ft.Control:
         """The result form for one job; all handlers close over its fields."""
         input_qty = job["expected_input_qty"]
+        previous_no, previous_finished_at = _previous_step_finish(services, conn, job)
         input_text = w.to_persian_digits(input_qty)
         output_box = w.text_input(input_text)
         scrap_text = w.text("—", theme.FS_BODY, True)
@@ -340,6 +367,10 @@ def build_operator_page(page: ft.Page, services, conn) -> ft.Control:
             qty_out, output_message = _check_output_qty(output_box.value, qty_in)
             started_at, start_message = read_start()
             finished_at, end_message = read_end()
+            if start_message is None:
+                start_message = _check_start_after_previous(
+                    started_at, previous_no, previous_finished_at
+                )
             problems = False
             if output_message is not None:
                 w.show_error(output_err, output_message)

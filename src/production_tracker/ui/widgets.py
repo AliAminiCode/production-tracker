@@ -9,6 +9,7 @@ How it works:
 """
 
 import functools
+import jdatetime
 from datetime import datetime
 
 import flet as ft
@@ -78,16 +79,23 @@ def parse_time(value: str | None) -> str | None:
     return None
 
 
+def to_jalali_text(value: str) -> str:
+    """Turn 'YYYY-MM-DD HH:MM:SS' (Gregorian) into 'YYYY/MM/DD HH:MM' (Jalali)."""
+    parsed = datetime.strptime(value, "%Y-%m-%d %H:%M:%S")
+    jalali = jdatetime.datetime.fromgregorian(datetime=parsed)
+    return jalali.strftime("%Y/%m/%d %H:%M")
+
+
 # ---------------------------------------------------------------- layout helpers
 
 
 def text(
-    value: object,
-    size: int = theme.FS_BODY,
-    bold: bool = False,
-    color: str = theme.COLOR_TEXT,
-    align: ft.TextAlign = ft.TextAlign.RIGHT,
-    **kwargs,
+        value: object,
+        size: int = theme.FS_BODY,
+        bold: bool = False,
+        color: str = theme.COLOR_TEXT,
+        align: ft.TextAlign = ft.TextAlign.RIGHT,
+        **kwargs,
 ) -> ft.Text:
     """A right-aligned Text; all other text in the app goes through this."""
     # Right-to-left paragraph direction: without it, a final "." or "…" of a Persian
@@ -117,10 +125,10 @@ def col(controls: list[ft.Control], spacing: int = 8, **kwargs) -> ft.Column:
 
 
 def rrow(
-    controls: list[ft.Control],
-    spacing: int = 8,
-    vertical_alignment: ft.CrossAxisAlignment = ft.CrossAxisAlignment.CENTER,
-    **kwargs,
+        controls: list[ft.Control],
+        spacing: int = 8,
+        vertical_alignment: ft.CrossAxisAlignment = ft.CrossAxisAlignment.CENTER,
+        **kwargs,
 ) -> ft.Row:
     """A right-to-left Row: the first control in the list is shown at the far right.
 
@@ -153,11 +161,11 @@ def page_title(eyebrow: str, title: str, subtitle: str) -> ft.Control:
 
 
 def panel(
-    title: str,
-    subtitle: str,
-    body: ft.Control,
-    trailing: ft.Control | None = None,
-    **kwargs,
+        title: str,
+        subtitle: str,
+        body: ft.Control,
+        trailing: ft.Control | None = None,
+        **kwargs,
 ) -> ft.Container:
     """A white card with a title row (optional chip on the left) and a body."""
     heading = col(
@@ -319,10 +327,10 @@ def _flat_border() -> dict:
 
 
 def text_input(
-    value: str = "",
-    ltr: bool = False,
-    hint: str | None = None,
-    **kwargs,
+        value: str = "",
+        ltr: bool = False,
+        hint: str | None = None,
+        **kwargs,
 ) -> ft.TextField:
     """A 44px high TextField; ltr=True is for times (left aligned)."""
     return ft.TextField(
@@ -345,12 +353,12 @@ def dropdown_options(pairs: list[tuple[str, str]]) -> list[ft.DropdownOption]:
 
 
 def dropdown(
-    hint: str,
-    pairs: list[tuple[str, str]],
-    width: int = 300,
-    bold: bool = False,
-    rtl: bool = False,
-    flat: bool = False,
+        hint: str,
+        pairs: list[tuple[str, str]],
+        width: int = 300,
+        bold: bool = False,
+        rtl: bool = False,
+        flat: bool = False,
 ) -> ft.Dropdown:
     """A styled Dropdown. The selected value is the option key (a string).
 
@@ -376,7 +384,7 @@ def dropdown(
 
 
 def labeled_field(
-    label: str, control: ft.Control, editable: ft.Control | None = None
+        label: str, control: ft.Control, editable: ft.Control | None = None
 ) -> tuple[ft.Column, ft.Container]:
     """Label + input + a hidden red error box. Returns (field, error_box).
 
@@ -427,7 +435,7 @@ def _right_cell(content: ft.Control) -> ft.Container:
 
 
 def data_table(
-    headers: list[str], rows: list[list[object]], full_width: bool = False
+        headers: list[str], rows: list[list[object]], full_width: bool = False
 ) -> ft.Container:
     """DataTable shown right-to-left in a rounded, bordered box.
 
