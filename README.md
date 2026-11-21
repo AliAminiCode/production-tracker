@@ -63,7 +63,7 @@ flowchart LR
 ```
 
 - **`ui/`** handles display and input only. It calls `services` and never imports `db`.
-- **`services.py`** validates input, raises `ValidationError` with a Persian message, and owns the transactions (`with conn:`).
+- **`services.py`** validates input, raises `ValidationError` with a Persian message, and owns the transactions (`with conn:`). It returns plain `dict` rows declared as `TypedDict`s, so the UI never depends on `sqlite3.Row`.
 - **`db.py`** holds every query. Queries are parameterized and `PRAGMA foreign_keys = ON` is set on every connection.
 
 ### Data model

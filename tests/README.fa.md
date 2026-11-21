@@ -20,12 +20,13 @@ uv run pytest --collect-only -q             # list tests without running them
 | **Schema** | قیدهای دیتابیس مستقیم با SQL، بدون `services` | `test_schema.py` |
 | **توابع `db`** | فقط توابع درج و خواندن | `test_db_insert.py`, `test_db_read.py` |
 | **`services` روی دیتابیس واقعی** (بزرگ‌ترین لایه) | قوانین، تراکنش‌ها و گزارش‌ها، با `db` و SQLite با هم | `test_create_order.py`, `test_complete_step.py`, `test_list_active_steps.py`, `test_expected_input_qty.py`, `test_get_drawing_path.py`, `test_multi_ordered_parts.py`, `test_completed_orders.py`, `test_order_trace.py` |
+| **مرز خروجی `services`** | هیچ `sqlite3.Row` به UI نمی‌رسد: هر سرویس فهرست و گزارش، `dict` ساده با کلیدهای اعلام‌شده برمی‌گرداند | `test_services_boundary.py` |
 | **Seed** | داده‌ی نمونه و سفارش‌های نمونه که از طریق `services` ساخته می‌شوند | `test_seed.py` |
 | **چیدمان درخت** | تابع خالص چیدمان، به‌علاوه‌ی استفاده‌ی آن روی ردیف‌های واقعی trace | `test_tree_layout.py` |
 | **رندر درخت** | `build_tree_view` از ردیف‌های واقعی trace یک کنترل Flet می‌سازد | `test_tree_view.py` |
 | **صفحه‌های UI** | اینجا پوشش داده نشده‌اند | — |
 
-بیشتر این‌ها تست‌های یکپارچگی سبک‌اند: چند لایه‌ی واقعی که با هم کار می‌کنند. تست‌های واحد خالص در `test_tree_layout.py` هستند (بدون Flet و بدون SQL)؛ فقط آخرین تست آن ردیف‌های واقعی `sqlite3.Row` را به آن می‌دهد.
+بیشتر این‌ها تست‌های یکپارچگی سبک‌اند: چند لایه‌ی واقعی که با هم کار می‌کنند. تست‌های واحد خالص در `test_tree_layout.py` هستند (بدون Flet و بدون SQL)؛ فقط آخرین تست آن ردیف‌های واقعی trace را که از `services` می‌آیند به آن می‌دهد.
 
 تنها جعلی‌ها سه تست rollback‌اند که با `monkeypatch` یک تابع `db` را در میانه‌ی کار شکست می‌دهند. دیتابیس باز هم واقعی است، چون هدف اثبات این است که تراکنش واقعی هیچ داده‌ی نیمه‌نوشته‌ای باقی نمی‌گذارد.
 
@@ -163,6 +164,14 @@ helperهای کوچکی مثل `_part_id`، `_new_order` و `_order_step_id` ع�
 | `test_unfinished_steps_have_no_operator_or_scrap` | مرحله‌هایی که هنوز تمام نشده‌اند اپراتور و ضایعات ندارند. |
 | `test_unknown_order_is_rejected` | id سفارش ناشناس `ValidationError` می‌دهد. |
 
+### `test_services_boundary.py`: هیچ `sqlite3.Row` از `services` بیرون نمی‌آید
+
+مرز بین `services` و UI را نگهبانی می‌کند. از سفارش‌های نمونه‌ی `seed.populate_sample_orders` استفاده می‌کند تا هر سرویس ردیفی برای برگرداندن داشته باشد.
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_services_return_plain_dicts_with_the_declared_keys` | هر هشت سرویس فهرست و گزارش (`list_parts`، `list_opc_steps`، `list_workstations`، `list_operators`، `list_active_steps`، `get_completed_orders`، `get_multi_ordered_parts`، `get_order_trace`) ردیف‌های `dict` ساده برمی‌گردانند، نه `sqlite3.Row`، و هر ردیف دقیقاً همان کلیدهای `TypedDict` خودش را دارد (`Part`، `OpcStep`، `Workstation`، `Operator`، `ActiveStep`، `CompletedOrder`، `MultiOrderedPart`، `TraceStep`). اگر `SELECT` ستونی کم یا زیاد کند و `TypedDict` عوض نشود، این تست می‌شکند. |
+
 ### `test_seed.py`: داده‌ی نمونه
 
 | تست | چه چیزی را بررسی می‌کند |
@@ -184,7 +193,7 @@ helperهای کوچکی مثل `_part_id`، `_new_order` و `_order_step_id` ع�
 | `test_missing_parent_raises_value_error` | مرحله‌ای که به والد ناشناس اشاره می‌کند رد می‌شود. |
 | `test_unbalanced_tree_positions` | شاخه‌ی تک‌برگی کنار شاخه‌ی سه‌برگی: برگ‌ها از راست به چپ چیده می‌شوند و والدها وسط می‌مانند. |
 | `test_fork_after_a_chain_positions` | زنجیره‌ای که به دو برگ منشعب می‌شود (شکل `P-002`). |
-| `test_layout_accepts_real_trace_rows` | ردیف‌های `sqlite3.Row` خروجی `get_order_trace` به‌عنوان ورودی چیدمان کار می‌کنند. |
+| `test_layout_accepts_real_trace_rows` | ردیف‌های `dict` ساده‌ی خروجی `get_order_trace` به‌عنوان ورودی چیدمان کار می‌کنند. |
 
 ### `test_tree_view.py`: رندر Flet (بدون نیاز به page)
 
@@ -198,4 +207,5 @@ helperهای کوچکی مثل `_part_id`، `_new_order` و `_order_step_id` ع�
 - هر مفهوم `services` فایل تست خودش را دارد.
 - هر تست یک حالت معتبر می‌سازد و فقط یک مقدار را خراب می‌کند، تا دقیقاً روی همان قاعده شکست بخورد.
 - تست‌ها می‌توانند برای آماده‌سازی یا بررسی داده مستقیم SQL بنویسند. فقط `ui/` و `services.py` اجازه‌ی داشتن SQL ندارند.
+- `services` ردیف‌ها را به‌صورت `dict` ساده (با `TypedDict` اعلام‌شده) برمی‌گرداند، پس تست‌های `services` ردیف‌ها را با کلید می‌خوانند. توابع `db` هنوز `sqlite3.Row` برمی‌گردانند و تست‌هایی که مستقیم `db` را صدا می‌زنند هم آن‌ها را با کلید می‌خوانند.
 - تست‌های rollback تابع را در ماژول `db` patch می‌کنند، که کار می‌کند چون `services` آن را به‌صورت `db.<name>` صدا می‌زند.

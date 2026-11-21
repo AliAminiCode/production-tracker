@@ -20,12 +20,13 @@ The suite is not a classic test pyramid. Business rules and SQL are tightly coup
 | **Schema** | Database constraints directly with SQL, without `services` | `test_schema.py` |
 | **`db` functions** | Insert and read helpers alone | `test_db_insert.py`, `test_db_read.py` |
 | **`services` on a real DB** (the largest layer) | Rules, transactions and reports, through `db` and SQLite together | `test_create_order.py`, `test_complete_step.py`, `test_list_active_steps.py`, `test_expected_input_qty.py`, `test_get_drawing_path.py`, `test_multi_ordered_parts.py`, `test_completed_orders.py`, `test_order_trace.py` |
+| **`services` output boundary** | No `sqlite3.Row` reaches the UI: every list and report service returns plain dicts with the declared keys | `test_services_boundary.py` |
 | **Seed** | Sample data and sample orders built through `services` | `test_seed.py` |
 | **Tree layout** | The pure layout function, plus its use on real trace rows | `test_tree_layout.py` |
 | **Tree rendering** | `build_tree_view` builds a Flet control from real trace rows | `test_tree_view.py` |
 | **UI pages** | Not covered here | — |
 
-Most of these are light integration tests: several real layers working together. The pure unit tests are in `test_tree_layout.py` (no Flet, no SQL); only its last test feeds it real `sqlite3.Row` rows.
+Most of these are light integration tests: several real layers working together. The pure unit tests are in `test_tree_layout.py` (no Flet, no SQL); only its last test feeds it real trace rows from `services`.
 
 The only fakes are three rollback tests that use `monkeypatch` to make one `db` function fail halfway. The database stays real, because the point is to prove that the real transaction leaves no half-written data.
 
@@ -163,6 +164,14 @@ Uses pytest's `tmp_path` as the drawings folder, so no real PDF is needed.
 | `test_unfinished_steps_have_no_operator_or_scrap` | Steps not done yet have no operator and no scrap value. |
 | `test_unknown_order_is_rejected` | An unknown order id gives a `ValidationError`. |
 
+### `test_services_boundary.py`: no `sqlite3.Row` leaves `services`
+
+Guards the boundary between `services` and the UI. It uses the sample orders from `seed.populate_sample_orders`, so every service has rows to return.
+
+| Test | What it checks |
+|---|---|
+| `test_services_return_plain_dicts_with_the_declared_keys` | All eight list and report services (`list_parts`, `list_opc_steps`, `list_workstations`, `list_operators`, `list_active_steps`, `get_completed_orders`, `get_multi_ordered_parts`, `get_order_trace`) return plain `dict` rows, never `sqlite3.Row`, and each row has exactly the keys of its `TypedDict` (`Part`, `OpcStep`, `Workstation`, `Operator`, `ActiveStep`, `CompletedOrder`, `MultiOrderedPart`, `TraceStep`). If a `SELECT` gains or loses a column without its `TypedDict` changing, this test fails. |
+
 ### `test_seed.py`: sample data
 
 | Test | What it checks |
@@ -184,7 +193,7 @@ Uses pytest's `tmp_path` as the drawings folder, so no real PDF is needed.
 | `test_missing_parent_raises_value_error` | A step pointing at an unknown parent is rejected. |
 | `test_unbalanced_tree_positions` | A one-leaf branch next to a three-leaf branch packs leaves right to left and keeps parents centered. |
 | `test_fork_after_a_chain_positions` | A chain that forks into two leaves (the shape of `P-002`). |
-| `test_layout_accepts_real_trace_rows` | The `sqlite3.Row` rows of `get_order_trace` work as layout input. |
+| `test_layout_accepts_real_trace_rows` | The plain-dict rows of `get_order_trace` work as layout input. |
 
 ### `test_tree_view.py`: Flet rendering (no page needed)
 
@@ -198,4 +207,5 @@ Uses pytest's `tmp_path` as the drawings folder, so no real PDF is needed.
 - Each `services` concept has its own test file.
 - A test builds one valid case and breaks only one value, so it fails on exactly the rule it targets.
 - Tests may write SQL directly to prepare or inspect data. Only `ui/` and `services.py` are forbidden from containing SQL.
+- `services` returns plain dicts (declared as `TypedDict`s), so tests of `services` read rows by key. The `db` helpers still return `sqlite3.Row`, and tests that call `db` directly read those by key as well.
 - Rollback tests patch the function in the `db` module, which works because `services` calls it as `db.<name>`.
