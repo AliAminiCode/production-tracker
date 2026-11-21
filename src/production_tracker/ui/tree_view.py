@@ -1,7 +1,7 @@
 """Flet rendering of a process tree: connector canvas below, step cards above.
 
 The positions come from tree_layout.compute_layout. Rows are read with
-row["key"], so both dicts and sqlite3.Row objects work.
+row["key"], so any mapping works (the services return plain dicts).
 """
 
 from __future__ import annotations

@@ -34,7 +34,7 @@ def _finish_step(conn, order_id: int, step_no: int) -> None:
     ("code", "finished_steps"), [("P-001", [1]), ("P-002", [1, 2])]
 )
 def test_tree_builds_from_real_rows_with_done_steps(seeded, code, finished_steps):
-    """Real sqlite3.Row rows with done cards render; done cards read operator and scrap."""
+    """Real trace rows with done cards render; done cards read operator and scrap."""
     part_id = next(p["part_id"] for p in db.list_parts(seeded) if p["code"] == code)
     order_id = services.create_order(seeded, part_id, 5, ORDERED_AT)
     for step_no in finished_steps:

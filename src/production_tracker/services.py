@@ -3,6 +3,7 @@
 import sqlite3
 from datetime import datetime
 from pathlib import Path
+from typing import TypedDict
 
 from production_tracker import db
 
@@ -11,6 +12,93 @@ TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 class ValidationError(Exception):
     """A broken business rule; the message is Persian and safe to show to the user."""
+
+
+# Plain-dict shapes of the rows returned to the UI, so callers never depend on
+# sqlite3.Row. A value of None means a nullable column or a value not recorded yet.
+class Part(TypedDict):
+    """One part of the catalog."""
+
+    part_id: int
+    code: str
+    name: str
+    drawing_pdf_path: str
+
+
+class Workstation(TypedDict):
+    """One workstation."""
+
+    workstation_id: int
+    name: str
+
+
+class Operator(TypedDict):
+    """One operator."""
+
+    operator_id: int
+    first_name: str
+    last_name: str
+
+
+class OpcStep(TypedDict):
+    """One step of a part's process plan; parent_step_id is None for the root."""
+
+    step_id: int
+    part_id: int
+    workstation_id: int
+    parent_step_id: int | None
+    step_no: int
+    description: str
+
+
+class ActiveStep(TypedDict):
+    """One active job at a workstation; expected_input_qty is the parent's output."""
+
+    order_step_id: int
+    order_id: int
+    code: str
+    part_name: str
+    quantity: int
+    expected_input_qty: int
+    step_no: int
+    description: str
+
+
+class MultiOrderedPart(TypedDict):
+    """One row of report F4."""
+
+    code: str
+    name: str
+    order_count: int
+    total_quantity: int
+
+
+class CompletedOrder(TypedDict):
+    """One row of report F3 (completed orders)."""
+
+    order_id: int
+    code: str
+    part_name: str
+    quantity: int
+    completed_at: str
+    delivered_qty: int
+
+
+class TraceStep(TypedDict):
+    """One step of an order trace; the recorded values are None until it is done."""
+
+    step_no: int
+    workstation_name: str
+    description: str
+    previous_step_no: int | None
+    status: str
+    first_name: str | None
+    last_name: str | None
+    input_qty: int | None
+    output_qty: int | None
+    scrap_qty: int | None
+    started_at: str | None
+    finished_at: str | None
 
 
 def create_order(
@@ -94,31 +182,31 @@ def complete_step(
         db.update_order_completed_at(conn, step["order_id"])
 
 
-def list_parts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+def list_parts(conn: sqlite3.Connection) -> list[Part]:
     """Parts for the order form."""
-    return db.list_parts(conn)
+    return [Part(**row) for row in db.list_parts(conn)]
 
 
-def list_opc_steps(conn: sqlite3.Connection, part_id: int) -> list[sqlite3.Row]:
+def list_opc_steps(conn: sqlite3.Connection, part_id: int) -> list[OpcStep]:
     """Process-plan steps of one part, for the preview on the order page."""
-    return db.get_opc_steps(conn, part_id)
+    return [OpcStep(**row) for row in db.get_opc_steps(conn, part_id)]
 
 
-def list_workstations(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+def list_workstations(conn: sqlite3.Connection) -> list[Workstation]:
     """Workstations for the operator page."""
-    return db.list_workstations(conn)
+    return [Workstation(**row) for row in db.list_workstations(conn)]
 
 
-def list_operators(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+def list_operators(conn: sqlite3.Connection) -> list[Operator]:
     """Operators for the step form."""
-    return db.list_operators(conn)
+    return [Operator(**row) for row in db.list_operators(conn)]
 
 
 def list_active_steps(
     conn: sqlite3.Connection, workstation_id: int
-) -> list[sqlite3.Row]:
+) -> list[ActiveStep]:
     """Active jobs waiting at one workstation."""
-    return db.list_active_steps(conn, workstation_id)
+    return [ActiveStep(**row) for row in db.list_active_steps(conn, workstation_id)]
 
 
 def get_drawing_path(
@@ -134,19 +222,19 @@ def get_drawing_path(
     return pdf_path
 
 
-def get_multi_ordered_parts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+def get_multi_ordered_parts(conn: sqlite3.Connection) -> list[MultiOrderedPart]:
     """Report F4: parts that have been ordered more than once."""
-    return db.list_multi_ordered_parts(conn)
+    return [MultiOrderedPart(**row) for row in db.list_multi_ordered_parts(conn)]
 
 
-def get_completed_orders(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+def get_completed_orders(conn: sqlite3.Connection) -> list[CompletedOrder]:
     """Report F3: completed orders with the delivered quantity."""
-    return db.list_completed_orders(conn)
+    return [CompletedOrder(**row) for row in db.list_completed_orders(conn)]
 
 
-def get_order_trace(conn: sqlite3.Connection, order_id: int) -> list[sqlite3.Row]:
+def get_order_trace(conn: sqlite3.Connection, order_id: int) -> list[TraceStep]:
     """Report F3 detail: the steps of one order with scrap, or a Persian error."""
     rows = db.list_order_trace(conn, order_id)
     if not rows:
         raise ValidationError("سفارش انتخاب‌شده وجود ندارد.")
-    return rows
+    return [TraceStep(**row) for row in rows]

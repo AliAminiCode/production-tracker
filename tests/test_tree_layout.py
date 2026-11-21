@@ -123,7 +123,7 @@ def test_fork_after_a_chain_positions() -> None:
 
 
 def test_layout_accepts_real_trace_rows(seeded):
-    """The rows of services.get_order_trace (sqlite3.Row) work as layout input."""
+    """The rows of services.get_order_trace work as layout input."""
     part_id = next(p["part_id"] for p in db.list_parts(seeded) if p["code"] == "P-002")
     order_id = services.create_order(seeded, part_id, 5)
     rows = services.get_order_trace(seeded, order_id)
