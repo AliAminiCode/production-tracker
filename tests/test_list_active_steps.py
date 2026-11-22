@@ -1,8 +1,6 @@
 from production_tracker import db, services
 
 ORDERED_AT = "2026-11-07 08:00:00"
-OP_START = "2026-11-07 09:00:00"
-OP_END = "2026-11-07 10:00:00"
 
 
 def _part_id(conn, code):
@@ -30,8 +28,17 @@ def _order_step_id(conn, order_id, step_no):
     ).fetchone()[0]
 
 
-def _complete(conn, order_step_id):
-    services.complete_step(conn, order_step_id, 5, 5, OP_START, OP_END, 1)
+def _complete(conn, order_id, step_no):
+    # Step N runs from (8 + N):00 to (9 + N):00, so it starts when its parent ends.
+    services.complete_step(
+        conn,
+        _order_step_id(conn, order_id, step_no),
+        5,
+        5,
+        f"2026-11-07 {8 + step_no:02d}:00:00",
+        f"2026-11-07 {9 + step_no:02d}:00:00",
+        1,
+    )
 
 
 def test_new_order_shows_only_its_root_step_at_its_workstation(seeded):
@@ -53,7 +60,7 @@ def test_new_order_shows_only_its_root_step_at_its_workstation(seeded):
 def test_finished_step_moves_to_the_next_workstation(seeded):
     order_id = _new_order(seeded, "P-001")
 
-    _complete(seeded, _order_step_id(seeded, order_id, 1))
+    _complete(seeded, order_id, 1)
 
     cut_id = _workstation_id(seeded, "برش")
     cnc_id = _workstation_id(seeded, "فرزکاری CNC")
@@ -63,8 +70,8 @@ def test_finished_step_moves_to_the_next_workstation(seeded):
 
 def test_parallel_branches_appear_at_their_own_workstations(seeded):
     order_id = _new_order(seeded, "P-002")
-    _complete(seeded, _order_step_id(seeded, order_id, 1))
-    _complete(seeded, _order_step_id(seeded, order_id, 2))
+    _complete(seeded, order_id, 1)
+    _complete(seeded, order_id, 2)
 
     paint = services.list_active_steps(seeded, _workstation_id(seeded, "رنگ‌کاری"))
     polish = services.list_active_steps(seeded, _workstation_id(seeded, "پولیش"))

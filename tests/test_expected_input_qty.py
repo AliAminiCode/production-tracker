@@ -1,8 +1,6 @@
 from production_tracker import db, services
 
 ORDERED_AT = "2026-11-07 08:00:00"
-OP_START = "2026-11-07 09:00:00"
-OP_END = "2026-11-07 10:00:00"
 
 
 def _part_id(conn, code):
@@ -21,13 +19,15 @@ def _active_job(conn, station_name, order_id):
 
 
 def _finish(conn, job, output_qty):
+    # Step N runs from (8 + N):00 to (9 + N):00, so it starts when its parent ends.
+    step_no = job["step_no"]
     services.complete_step(
         conn,
         job["order_step_id"],
         job["expected_input_qty"],
         output_qty,
-        OP_START,
-        OP_END,
+        f"2026-11-07 {8 + step_no:02d}:00:00",
+        f"2026-11-07 {9 + step_no:02d}:00:00",
         1,
     )
 

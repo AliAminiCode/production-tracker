@@ -1,8 +1,8 @@
 from production_tracker import db, services
 
 ORDERED_AT = "2026-11-07 08:00:00"
-OP_START = "2026-11-07 09:00:00"
-OP_END = "2026-11-07 10:00:00"
+# Step N runs from (8 + N):00 to (9 + N):00, so no step starts before its parent ends.
+LAST_STEP_FINISH = "2026-11-07 13:00:00"  # finish of step 4
 
 
 def _part_id(conn, code):
@@ -24,10 +24,12 @@ def _order_step_id(conn, order_id, step_no):
     ).fetchone()[0]
 
 
-def _complete(conn, order_id, step_no, output_qty=5, finished_at=OP_END, input_qty=5):
+def _complete(conn, order_id, step_no, output_qty=5, input_qty=5, day="2026-11-07"):
+    started_at = f"{day} {8 + step_no:02d}:00:00"
+    finished_at = f"{day} {9 + step_no:02d}:00:00"
     step_id = _order_step_id(conn, order_id, step_no)
     services.complete_step(
-        conn, step_id, input_qty, output_qty, OP_START, finished_at, 1
+        conn, step_id, input_qty, output_qty, started_at, finished_at, 1
     )
 
 
@@ -45,7 +47,7 @@ def test_only_completed_orders_are_listed(seeded):
     assert row["order_id"] == done
     assert (row["code"], row["part_name"]) == ("P-001", "بدنه‌ی ماشین پولیش")
     assert row["quantity"] == 5
-    assert row["completed_at"] == OP_END
+    assert row["completed_at"] == LAST_STEP_FINISH
 
 
 def test_no_completed_orders_returns_empty_list(seeded):
@@ -82,8 +84,8 @@ def test_latest_completion_comes_first(seeded):
     first = _new_order(seeded, "P-001")
     second = _new_order(seeded, "P-001")
     for step_no in (1, 2, 3, 4):
-        _complete(seeded, first, step_no, finished_at=OP_END)
-        _complete(seeded, second, step_no, finished_at="2026-11-07 12:00:00")
+        _complete(seeded, first, step_no)
+        _complete(seeded, second, step_no, day="2026-11-08")
 
     rows = services.get_completed_orders(seeded)
 

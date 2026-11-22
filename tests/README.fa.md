@@ -99,6 +99,8 @@ helperهای کوچکی مثل `_part_id`، `_new_order` و `_order_step_id` ع�
 | `test_locked_step_cannot_be_completed` | مرحله‌ی `locked` رد می‌شود و `locked` می‌ماند. |
 | `test_step_cannot_be_completed_twice` | ثبت دوم رد می‌شود و مقادیر اول حفظ می‌شوند (شرط `active` داخل `UPDATE` است). |
 | `test_invalid_values_are_rejected` (۷ حالت) | هر حالت یک مقدار معتبر را خراب می‌کند: ورودی صفر، خروجی بیشتر از ورودی، خروجی منفی، بدون اپراتور، پایان قبل از شروع، پایان قبل از زمان سفارش، متن زمان نامعتبر. هر کدام رد می‌شود و مرحله `active` می‌ماند. |
+| `test_start_before_parent_finish_is_rejected` | مرحله‌ای که قبل از پایان مرحله‌ی والدش شروع شود رد می‌شود و `active` می‌ماند. |
+| `test_start_exactly_at_parent_finish_is_accepted` | شروع دقیقاً در لحظه‌ی پایان والد مجاز است. |
 | `test_unknown_order_step_is_rejected` | id مرحله‌ی سفارش ناشناس رد می‌شود. |
 | `test_failure_after_marking_done_rolls_back` | **Rollback.** باز کردن فرزندها شکست می‌خورد؛ مرحله هنوز `active` است و `output_qty` هنوز خالی است. |
 | `test_completed_at_is_filled_only_by_the_last_step` | `completed_at` بعد از مرحله‌های ۱ تا ۳ خالی می‌ماند و مرحله‌ی ۴ آن را با `finished_at` خودش پر می‌کند. |
@@ -209,3 +211,4 @@ helperهای کوچکی مثل `_part_id`، `_new_order` و `_order_step_id` ع�
 - تست‌ها می‌توانند برای آماده‌سازی یا بررسی داده مستقیم SQL بنویسند. فقط `ui/` و `services.py` اجازه‌ی داشتن SQL ندارند.
 - `services` ردیف‌ها را به‌صورت `dict` ساده (با `TypedDict` اعلام‌شده) برمی‌گرداند، پس تست‌های `services` ردیف‌ها را با کلید می‌خوانند. توابع `db` هنوز `sqlite3.Row` برمی‌گردانند و تست‌هایی که مستقیم `db` را صدا می‌زنند هم آن‌ها را با کلید می‌خوانند.
 - تست‌های rollback تابع را در ماژول `db` patch می‌کنند، که کار می‌کند چون `services` آن را به‌صورت `db.<name>` صدا می‌زند.
+- تست‌هایی که چند مرحله را تمام می‌کنند زمان‌هایی مطابق روند می‌گذارند: مرحله‌ی N از `(8 + N):00` تا `(9 + N):00` اجرا می‌شود، پس هیچ مرحله‌ای قبل از پایان والدش شروع نمی‌شود.

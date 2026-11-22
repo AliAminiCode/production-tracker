@@ -3,8 +3,11 @@ import pytest
 from production_tracker import db, services
 
 ORDERED_AT = "2026-11-07 08:00:00"
-OP_START = "2026-11-07 09:00:00"
-OP_END = "2026-11-07 10:00:00"
+
+
+def _times(step_no):
+    """Step N runs from (8 + N):00 to (9 + N):00, so it starts when its parent ends."""
+    return f"2026-11-07 {8 + step_no:02d}:00:00", f"2026-11-07 {9 + step_no:02d}:00:00"
 
 
 def _part_id(conn, code):
@@ -28,7 +31,10 @@ def _order_step_id(conn, order_id, step_no):
 
 def _complete(conn, order_id, step_no, input_qty, output_qty):
     step_id = _order_step_id(conn, order_id, step_no)
-    services.complete_step(conn, step_id, input_qty, output_qty, OP_START, OP_END, 1)
+    started_at, finished_at = _times(step_no)
+    services.complete_step(
+        conn, step_id, input_qty, output_qty, started_at, finished_at, 1
+    )
 
 
 def test_chain_trace_lists_steps_in_order_with_scrap(seeded):
@@ -51,7 +57,7 @@ def test_chain_trace_lists_steps_in_order_with_scrap(seeded):
     assert first["workstation_name"] == "برش"
     assert first["description"] == "برش ورق مطابق نقشه"
     assert (first["first_name"], first["last_name"]) == ("رضا", "احمدی")
-    assert (first["started_at"], first["finished_at"]) == (OP_START, OP_END)
+    assert (first["started_at"], first["finished_at"]) == _times(1)
 
 
 def test_tree_trace_shows_the_shared_previous_step(seeded):

@@ -3,6 +3,8 @@ import pytest
 from production_tracker import db, services
 
 ORDERED_AT = "2026-11-07 08:00:00"
+# Step N runs from (8 + N):00 to (9 + N):00, so every step starts when its parent ends.
+# OP_START and OP_END are the times of step 1.
 OP_START = "2026-11-07 09:00:00"
 OP_END = "2026-11-07 10:00:00"
 
@@ -32,13 +34,31 @@ def _status(conn, order_step_id):
     ).fetchone()[0]
 
 
+def _default_times(conn, order_step_id):
+    """Valid times for a step: step N runs from (8 + N):00 to (9 + N):00."""
+    row = conn.execute(
+        """
+        SELECT opc_steps.step_no FROM order_steps
+        JOIN opc_steps ON opc_steps.step_id = order_steps.step_id
+        WHERE order_steps.order_step_id = ?
+        """,
+        (order_step_id,),
+    ).fetchone()
+    step_no = row[0] if row else 1  # an unknown id has no step; any valid times will do
+    return (
+        f"2026-11-07 {8 + step_no:02d}:00:00",
+        f"2026-11-07 {9 + step_no:02d}:00:00",
+    )
+
+
 def _complete(conn, order_step_id, **overrides):
     """Complete a step with valid values; override one value to break it."""
+    started_at, finished_at = _default_times(conn, order_step_id)
     values = {
         "input_qty": 5,
         "output_qty": 5,
-        "started_at": OP_START,
-        "finished_at": OP_END,
+        "started_at": started_at,
+        "finished_at": finished_at,
         "operator_id": 1,
     }
     values.update(overrides)
@@ -131,6 +151,27 @@ def test_invalid_values_are_rejected(seeded, overrides):
     assert _status(seeded, step_id) == db.STATUS_ACTIVE
 
 
+def test_start_before_parent_finish_is_rejected(seeded):
+    order_id = _new_order(seeded, "P-001")
+    _complete(seeded, _order_step_id(seeded, order_id, 1))  # finishes at 10:00
+    step_id = _order_step_id(seeded, order_id, 2)
+
+    with pytest.raises(services.ValidationError):
+        _complete(seeded, step_id, started_at="2026-11-07 09:30:00")
+
+    assert _status(seeded, step_id) == db.STATUS_ACTIVE
+
+
+def test_start_exactly_at_parent_finish_is_accepted(seeded):
+    order_id = _new_order(seeded, "P-001")
+    _complete(seeded, _order_step_id(seeded, order_id, 1))
+    step_id = _order_step_id(seeded, order_id, 2)
+
+    _complete(seeded, step_id, started_at=OP_END)
+
+    assert _status(seeded, step_id) == db.STATUS_DONE
+
+
 def test_unknown_order_step_is_rejected(seeded):
     with pytest.raises(services.ValidationError):
         _complete(seeded, 999)
@@ -169,7 +210,8 @@ def test_completed_at_is_filled_only_by_the_last_step(seeded):
 
     _complete(seeded, _order_step_id(seeded, order_id, 4))
 
-    assert _completed_at(seeded, order_id) == OP_END
+    # Step 4 finishes at (9 + 4):00
+    assert _completed_at(seeded, order_id) == "2026-11-07 13:00:00"
 
 
 def test_tree_order_completes_after_both_branches_with_latest_finish(seeded):
@@ -177,19 +219,12 @@ def test_tree_order_completes_after_both_branches_with_latest_finish(seeded):
     _complete(seeded, _order_step_id(seeded, order_id, 1))
     _complete(seeded, _order_step_id(seeded, order_id, 2))
 
-    _complete(
-        seeded,
-        _order_step_id(seeded, order_id, 4),
-        finished_at="2026-11-07 12:00:00",
-    )
+    # Step 4 is recorded first but finishes later (13:00) than step 3 (12:00).
+    _complete(seeded, _order_step_id(seeded, order_id, 4))
     assert _completed_at(seeded, order_id) is None
 
-    _complete(
-        seeded,
-        _order_step_id(seeded, order_id, 3),
-        finished_at="2026-11-07 11:00:00",
-    )
-    assert _completed_at(seeded, order_id) == "2026-11-07 12:00:00"
+    _complete(seeded, _order_step_id(seeded, order_id, 3))
+    assert _completed_at(seeded, order_id) == "2026-11-07 13:00:00"
 
 
 def test_completing_one_order_does_not_touch_another(seeded):

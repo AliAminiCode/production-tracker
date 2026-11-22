@@ -12,7 +12,7 @@ ORDERED_AT = "2026-11-07 08:00:00"
 
 
 def _finish_step(conn, order_id: int, step_no: int) -> None:
-    """Complete one active step of the order through services."""
+    """Complete one active step; step N runs from (8 + N):00 to (9 + N):00."""
     operator_id = services.list_operators(conn)[0]["operator_id"]
     for station in services.list_workstations(conn):
         for row in services.list_active_steps(conn, station["workstation_id"]):
@@ -22,8 +22,8 @@ def _finish_step(conn, order_id: int, step_no: int) -> None:
                     row["order_step_id"],
                     5,
                     4,
-                    "2026-11-07 09:00:00",
-                    "2026-11-07 10:00:00",
+                    f"2026-11-07 {8 + step_no:02d}:00:00",
+                    f"2026-11-07 {9 + step_no:02d}:00:00",
                     operator_id,
                 )
                 return

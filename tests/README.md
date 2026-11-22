@@ -99,6 +99,8 @@ The core of the project. It covers validation, the transaction and `completed_at
 | `test_locked_step_cannot_be_completed` | A `locked` step is rejected and stays `locked`. |
 | `test_step_cannot_be_completed_twice` | A second submit is rejected and the first values are kept (the `active` check lives inside the `UPDATE`). |
 | `test_invalid_values_are_rejected` (7 cases) | Each case breaks one valid value: zero input, output above input, negative output, no operator, end before start, end before the order time, invalid time text. Each is rejected and the step stays `active`. |
+| `test_start_before_parent_finish_is_rejected` | A step that starts before its parent step finished is rejected and stays `active`. |
+| `test_start_exactly_at_parent_finish_is_accepted` | Starting at the exact moment the parent finished is allowed. |
 | `test_unknown_order_step_is_rejected` | An unknown order step id is rejected. |
 | `test_failure_after_marking_done_rolls_back` | **Rollback.** Unlocking the children fails; the step is still `active` and `output_qty` is still empty. |
 | `test_completed_at_is_filled_only_by_the_last_step` | `completed_at` stays empty after steps 1 to 3 and is filled by step 4 with its `finished_at`. |
@@ -209,3 +211,4 @@ Guards the boundary between `services` and the UI. It uses the sample orders fro
 - Tests may write SQL directly to prepare or inspect data. Only `ui/` and `services.py` are forbidden from containing SQL.
 - `services` returns plain dicts (declared as `TypedDict`s), so tests of `services` read rows by key. The `db` helpers still return `sqlite3.Row`, and tests that call `db` directly read those by key as well.
 - Rollback tests patch the function in the `db` module, which works because `services` calls it as `db.<name>`.
+- Tests that finish several steps use times that follow the plan: step N runs from `(8 + N):00` to `(9 + N):00`, so no step starts before its parent has finished.

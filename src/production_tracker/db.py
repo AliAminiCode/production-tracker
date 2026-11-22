@@ -121,12 +121,21 @@ def insert_order_step(
 
 
 def get_order_step(conn: sqlite3.Connection, order_step_id: int) -> sqlite3.Row | None:
-    """Return one order step with the ordered_at of its order, or None."""
+    """Return one order step with the order's ordered_at and its parent's finished_at.
+
+    parent_finished_at is NULL for the root step.
+    """
     return conn.execute(
         """
-        SELECT order_steps.*, production_orders.ordered_at
+        SELECT order_steps.*, production_orders.ordered_at,
+               parent_order_step.finished_at AS parent_finished_at
         FROM order_steps
         JOIN production_orders ON production_orders.order_id = order_steps.order_id
+        JOIN opc_steps ON opc_steps.step_id = order_steps.step_id
+        -- The parent's execution row in the same order (none for the root step).
+        LEFT JOIN order_steps AS parent_order_step
+               ON parent_order_step.order_id = order_steps.order_id
+              AND parent_order_step.step_id = opc_steps.parent_step_id
         WHERE order_steps.order_step_id = ?
         """,
         (order_step_id,),

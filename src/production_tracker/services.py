@@ -162,6 +162,11 @@ def complete_step(
         raise ValidationError("زمان پایان نمی‌تواند قبل از زمان شروع باشد.")
     if finish < datetime.strptime(step["ordered_at"], TIME_FORMAT):
         raise ValidationError("زمان پایان نمی‌تواند قبل از زمان ثبت سفارش باشد.")
+    parent_finished_at = step["parent_finished_at"]
+    if parent_finished_at is not None and start < datetime.strptime(
+        parent_finished_at, TIME_FORMAT
+    ):
+        raise ValidationError("زمان شروع نمی‌تواند قبل از زمان پایان مرحله‌ی قبلی باشد.")
 
     # The "active" check is inside the UPDATE, so a double click changes 0 rows and is
     # rejected. Marking the step done, unlocking its children and filling the order's
