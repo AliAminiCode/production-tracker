@@ -84,6 +84,8 @@ Inserts raw rows with SQL and checks that the schema itself rejects bad data. `s
 | `test_only_root_step_starts_active` (2 cases: `P-001`, `P-002`) | Only the root step is `active`; every other step is `locked`. |
 | `test_part_without_opc_cannot_be_ordered` | A part with no OPC is rejected with `ValidationError`; no order is saved. |
 | `test_non_positive_quantity_is_rejected` (2 cases: `0`, `-3`) | Zero or negative quantity is rejected; no order is saved. |
+| `test_quantity_above_the_limit_is_rejected` | A quantity above `MAX_ORDER_QUANTITY` (10,000) is rejected; no order is saved. |
+| `test_quantity_exactly_at_the_limit_is_accepted` | A quantity exactly at the limit is allowed. |
 | `test_unknown_part_is_rejected` | An unknown part id is rejected. |
 | `test_failure_midway_leaves_no_partial_order` | **Rollback.** The second step insert is made to fail; afterwards there is no order and no order step. |
 

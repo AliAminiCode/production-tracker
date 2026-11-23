@@ -1,10 +1,10 @@
 """Order page: choose a part and a quantity, create a production order.
 
 How it works:
-- The form checks only typing-level problems (nothing chosen, quantity not a number,
-  quantity above the sanity limit). Everything else (part without a process plan, ...)
-  comes back from services as a ValidationError and is shown in the banner at the top
-  of the form.
+- The form checks only typing-level problems (nothing chosen, quantity not a number).
+  Everything else (quantity above the limit, part without a process plan, ...) comes
+  back from services as a ValidationError and is shown in the banner at the top of
+  the form.
 - The page is rebuilt every time the user navigates to it, so an old success banner
   disappears automatically when the user leaves and comes back.
 - Two columns sit side by side: on the right an intro box above the order form, on
@@ -19,8 +19,6 @@ import flet.canvas as cv
 from production_tracker.ui import theme, trace
 from production_tracker.ui import widgets as w
 
-# Sanity limit for one order: catches typos like an extra zero before anything is saved
-MAX_ORDER_QUANTITY = 10_000
 # The quantity box is narrower than the part dropdown, as in the design
 QUANTITY_BOX_WIDTH = 410
 # Horizontal indent per tree level in the text diagram (the page reads right to left)
@@ -243,12 +241,6 @@ def build_orders_page(page: ft.Page, services, conn) -> ft.Control:
             problems = True
         if quantity is None or quantity <= 0:
             w.show_error(quantity_err, "تعداد باید عدد صحیح و بزرگ‌تر از صفر باشد.")
-            problems = True
-        elif quantity > MAX_ORDER_QUANTITY:
-            limit = w.to_persian_digits(f"{MAX_ORDER_QUANTITY:,}").replace(",", "٬")
-            w.show_error(
-                quantity_err, f"تعداد سفارش نمی‌تواند بیشتر از {limit} عدد باشد."
-            )
             problems = True
         if problems:
             trace.warn("ORDER.SUBMIT", "input check failed (part or quantity)")

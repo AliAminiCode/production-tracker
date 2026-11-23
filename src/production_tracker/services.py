@@ -8,6 +8,14 @@ from typing import TypedDict
 from production_tracker import db
 
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
+# Sanity limit for one order: catches typos like an extra zero before anything is saved
+MAX_ORDER_QUANTITY = 10_000
+_PERSIAN_DIGITS = str.maketrans("0123456789,", "۰۱۲۳۴۵۶۷۸۹٬")
+
+
+def _fa_number(value: int) -> str:
+    """Format a number with thousands separators in Persian digits, for messages."""
+    return f"{value:,}".translate(_PERSIAN_DIGITS)
 
 
 class ValidationError(Exception):
@@ -110,6 +118,10 @@ def create_order(
     """Create a production order with one order step per OPC step; return its id."""
     if type(quantity) is not int or quantity <= 0:
         raise ValidationError("تعداد سفارش باید یک عدد صحیح مثبت باشد.")
+    if quantity > MAX_ORDER_QUANTITY:
+        raise ValidationError(
+            f"تعداد سفارش نمی‌تواند بیشتر از {_fa_number(MAX_ORDER_QUANTITY)} عدد باشد."
+        )
     if db.get_part(conn, part_id) is None:
         raise ValidationError("قطعه‌ی انتخاب‌شده وجود ندارد.")
     opc_steps = db.get_opc_steps(conn, part_id)

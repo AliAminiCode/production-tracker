@@ -84,6 +84,8 @@ helperهای کوچکی مثل `_part_id`، `_new_order` و `_order_step_id` ع�
 | `test_only_root_step_starts_active` (۲ حالت: `P-001`, `P-002`) | فقط مرحله‌ی ریشه `active` است؛ بقیه `locked`اند. |
 | `test_part_without_opc_cannot_be_ordered` | قطعه‌ی بدون OPC با `ValidationError` رد می‌شود؛ هیچ سفارشی ذخیره نمی‌شود. |
 | `test_non_positive_quantity_is_rejected` (۲ حالت: `0`, `-3`) | تعداد صفر یا منفی رد می‌شود؛ هیچ سفارشی ذخیره نمی‌شود. |
+| `test_quantity_above_the_limit_is_rejected` | تعداد بیشتر از `MAX_ORDER_QUANTITY` (۱۰٬۰۰۰) رد می‌شود؛ هیچ سفارشی ذخیره نمی‌شود. |
+| `test_quantity_exactly_at_the_limit_is_accepted` | تعداد دقیقاً برابر سقف مجاز است. |
 | `test_unknown_part_is_rejected` | id قطعه‌ی ناشناس رد می‌شود. |
 | `test_failure_midway_leaves_no_partial_order` | **Rollback.** درج مرحله‌ی دوم عمداً شکست می‌خورد؛ بعد از آن نه سفارشی هست و نه مرحله‌ی سفارشی. |
 

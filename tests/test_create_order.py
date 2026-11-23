@@ -64,6 +64,25 @@ def test_non_positive_quantity_is_rejected(seeded, quantity):
     assert _count(seeded, "production_orders") == 0
 
 
+def test_quantity_above_the_limit_is_rejected(seeded):
+    part_id = _part_id(seeded, "P-001")
+
+    with pytest.raises(services.ValidationError):
+        services.create_order(
+            seeded, part_id, services.MAX_ORDER_QUANTITY + 1, ORDERED_AT
+        )
+
+    assert _count(seeded, "production_orders") == 0
+
+
+def test_quantity_exactly_at_the_limit_is_accepted(seeded):
+    part_id = _part_id(seeded, "P-001")
+
+    services.create_order(seeded, part_id, services.MAX_ORDER_QUANTITY, ORDERED_AT)
+
+    assert _count(seeded, "production_orders") == 1
+
+
 def test_unknown_part_is_rejected(seeded):
     with pytest.raises(services.ValidationError):
         services.create_order(seeded, 999, 1, ORDERED_AT)
