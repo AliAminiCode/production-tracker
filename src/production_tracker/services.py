@@ -1,9 +1,9 @@
 """Business logic and transactions. All SQL lives in db.py."""
 
 import sqlite3
-from datetime import datetime
-from pathlib import Path
 from typing import TypedDict
+from datetime import datetime
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from production_tracker import db
 
@@ -206,9 +206,14 @@ def _normalize_name(value: str) -> str:
     return " ".join(value.translate(_ARABIC_TO_PERSIAN).split())
 
 
+def _clean_text(value: object) -> str:
+    """Strip a typed text; anything that is not a string counts as empty."""
+    return value.strip() if isinstance(value, str) else ""
+
+
 def create_workstation(conn: sqlite3.Connection, name: str) -> int:
     """Create a workstation and return its id; reject empty or duplicate names."""
-    clean_name = name.strip() if isinstance(name, str) else ""
+    clean_name = _clean_text(name)
     if not clean_name:
         raise ValidationError("نام ایستگاه نمی‌تواند خالی باشد.")
     # The UNIQUE constraint compares exact text, so the normalized check is done here.
@@ -221,8 +226,8 @@ def create_workstation(conn: sqlite3.Connection, name: str) -> int:
 
 def create_operator(conn: sqlite3.Connection, first_name: str, last_name: str) -> int:
     """Create an operator and return its id; reject empty or duplicate full names."""
-    clean_first = first_name.strip() if isinstance(first_name, str) else ""
-    clean_last = last_name.strip() if isinstance(last_name, str) else ""
+    clean_first = _clean_text(first_name)
+    clean_last = _clean_text(last_name)
     if not clean_first:
         raise ValidationError("نام اپراتور نمی‌تواند خالی باشد.")
     if not clean_last:
@@ -237,6 +242,49 @@ def create_operator(conn: sqlite3.Connection, first_name: str, last_name: str) -
         raise ValidationError("اپراتوری با این نام و نام خانوادگی قبلاً ثبت شده است.")
     with conn:
         return db.insert_operator(conn, clean_first, clean_last)
+
+
+def _is_safe_relative_path(path: str) -> bool:
+    """True for a path inside drawings/: not absolute or rooted, no '..' part."""
+    # Check both styles: the app runs on Windows but a path may be typed with "/".
+    if PureWindowsPath(path).anchor or PurePosixPath(path).anchor:
+        return False
+    return ".." not in PureWindowsPath(path).parts
+
+
+def _path_key(path: str) -> str:
+    """Key used to compare drawing paths: Windows treats them case-insensitively."""
+    return PureWindowsPath(path).as_posix().casefold()
+
+
+def create_part(
+    conn: sqlite3.Connection, code: str, name: str, drawing_pdf_path: str
+) -> int:
+    """Create a part and return its id; reject bad fields, a duplicate code or file."""
+    clean_code = _clean_text(code)
+    clean_name = _clean_text(name)
+    clean_path = _clean_text(drawing_pdf_path)
+    if not clean_code:
+        raise ValidationError("کد قطعه نمی‌تواند خالی باشد.")
+    if not clean_name:
+        raise ValidationError("نام قطعه نمی‌تواند خالی باشد.")
+    if not clean_path:
+        raise ValidationError("مسیر فایل نقشه نمی‌تواند خالی باشد.")
+    if not _is_safe_relative_path(clean_path):
+        raise ValidationError(
+            "مسیر فایل نقشه باید نسبت به پوشه‌ی نقشه‌ها باشد "
+            "(بدون مسیر کامل و بدون «..»)."
+        )
+    parts = db.list_parts(conn)
+    # Only the code is UNIQUE in the schema; part names may repeat.
+    if any(part["code"] == clean_code for part in parts):
+        raise ValidationError("قطعه‌ای با این کد قبلاً ثبت شده است.")
+    # One drawing file belongs to one part; compare like Windows does.
+    path_key = _path_key(clean_path)
+    if any(_path_key(part["drawing_pdf_path"]) == path_key for part in parts):
+        raise ValidationError("این فایل نقشه قبلاً برای قطعه‌ی دیگری ثبت شده است.")
+    with conn:
+        return db.insert_part(conn, clean_code, clean_name, clean_path)
 
 
 def list_parts(conn: sqlite3.Connection) -> list[Part]:
