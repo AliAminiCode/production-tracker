@@ -11,6 +11,8 @@ TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 # Sanity limit for one order: catches typos like an extra zero before anything is saved
 MAX_ORDER_QUANTITY = 10_000
 _PERSIAN_DIGITS = str.maketrans("0123456789,", "۰۱۲۳۴۵۶۷۸۹٬")
+# Arabic letters that look like Persian ones; mapped so "كار" and "کار" match
+_ARABIC_TO_PERSIAN = str.maketrans("يك", "یک")
 
 
 def _fa_number(value: int) -> str:
@@ -197,6 +199,24 @@ def complete_step(
             raise ValidationError("این کار فعال نیست یا قبلاً ثبت شده است.")
         db.activate_child_steps(conn, step["order_id"], step["step_id"])
         db.update_order_completed_at(conn, step["order_id"])
+
+
+def _normalize_name(value: str) -> str:
+    """Key used to compare names: Persian letters, no extra spaces."""
+    return " ".join(value.translate(_ARABIC_TO_PERSIAN).split())
+
+
+def create_workstation(conn: sqlite3.Connection, name: str) -> int:
+    """Create a workstation and return its id; reject empty or duplicate names."""
+    clean_name = name.strip() if isinstance(name, str) else ""
+    if not clean_name:
+        raise ValidationError("نام ایستگاه نمی‌تواند خالی باشد.")
+    # The UNIQUE constraint compares exact text, so the normalized check is done here.
+    key = _normalize_name(clean_name)
+    if any(_normalize_name(w["name"]) == key for w in db.list_workstations(conn)):
+        raise ValidationError("ایستگاهی با این نام قبلاً ثبت شده است.")
+    with conn:
+        return db.insert_workstation(conn, clean_name)
 
 
 def list_parts(conn: sqlite3.Connection) -> list[Part]:
