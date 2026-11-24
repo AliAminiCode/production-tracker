@@ -86,6 +86,11 @@ def to_jalali_text(value: str) -> str:
     return jalali.strftime("%Y/%m/%d %H:%M")
 
 
+def fmt_datetime(value: str | None) -> str:
+    """Show a stored time as Jalali 'YYYY/MM/DD HH:MM' with Persian digits, or a dash."""
+    return "—" if value is None else to_persian_digits(to_jalali_text(value))
+
+
 # ---------------------------------------------------------------- layout helpers
 
 

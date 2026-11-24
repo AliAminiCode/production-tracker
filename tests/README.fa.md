@@ -24,9 +24,10 @@ uv run pytest --collect-only -q             # list tests without running them
 | **Seed** | داده‌ی نمونه و سفارش‌های نمونه که از طریق `services` ساخته می‌شوند | `test_seed.py` |
 | **چیدمان درخت** | تابع خالص چیدمان، به‌علاوه‌ی استفاده‌ی آن روی ردیف‌های واقعی trace | `test_tree_layout.py` |
 | **رندر درخت** | `build_tree_view` از ردیف‌های واقعی trace یک کنترل Flet می‌سازد | `test_tree_view.py` |
+| **کمک‌های UI** | تبدیل ارقام، خواندن ورودی تایپ‌شده و نمایش شمسی زمان در `ui.widgets`، بدون صفحه‌ی Flet | `test_widgets.py` |
 | **صفحه‌های UI** | اینجا پوشش داده نشده‌اند | — |
 
-بیشتر این‌ها تست‌های یکپارچگی سبک‌اند: چند لایه‌ی واقعی که با هم کار می‌کنند. تست‌های واحد خالص در `test_tree_layout.py` هستند (بدون Flet و بدون SQL)؛ فقط آخرین تست آن ردیف‌های واقعی trace را که از `services` می‌آیند به آن می‌دهد.
+بیشتر این‌ها تست‌های یکپارچگی سبک‌اند: چند لایه‌ی واقعی که با هم کار می‌کنند. تست‌های واحد خالص در `test_tree_layout.py` و `test_widgets.py` هستند (بدون صفحه‌ی Flet و بدون SQL)؛ فقط آخرین تست `test_tree_layout.py` ردیف‌های واقعی trace را که از `services` می‌آیند به چیدمان می‌دهد.
 
 تنها جعلی‌ها سه تست rollback‌اند که با `monkeypatch` یک تابع `db` را در میانه‌ی کار شکست می‌دهند. دیتابیس باز هم واقعی است، چون هدف اثبات این است که تراکنش واقعی هیچ داده‌ی نیمه‌نوشته‌ای باقی نمی‌گذارد.
 
@@ -205,6 +206,22 @@ helperهای کوچکی مثل `_part_id`، `_new_order` و `_order_step_id` ع�
 |---|---|
 | `test_tree_builds_from_real_rows_with_done_steps` (۲ حالت: `P-001`, `P-002`) | ردیف‌های واقعی trace که مرحله‌ی `done` دارند یک کنترل Flet می‌سازند. |
 | `test_unknown_status_is_rejected` | وضعیتی که رندر نمی‌تواند بکشد `ValueError` می‌دهد. |
+
+### `test_widgets.py`: کمک‌های نمایش و ورودی UI
+
+توابع ساده‌ی `ui.widgets` را تست می‌کند؛ به صفحه‌ی Flet و دیتابیس نیازی نیست.
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_latin_digits_survive_a_persian_round_trip` (۳ حالت) | ارقام لاتین که به فارسی و دوباره به لاتین برگردند بدون تغییر می‌مانند. |
+| `test_persian_digits_survive_a_latin_round_trip` | متن زمان شمسی که به ارقام لاتین و دوباره به فارسی برگردد بدون تغییر می‌ماند. |
+| `test_arabic_indic_digits_are_read_as_latin` | ارقام عربی-هندی به ارقام لاتین خوانده می‌شوند. |
+| `test_parse_count_reads_persian_and_latin_digits` | تعداد تایپ‌شده با هر دو نوع رقم خوانده می‌شود؛ متن نامعتبر `None` می‌دهد. |
+| `test_parse_time_reads_persian_digits_and_adds_seconds` | زمان تایپ‌شده به `YYYY-MM-DD HH:MM:SS` تبدیل می‌شود؛ متن نامعتبر `None` می‌دهد. |
+| `test_fmt_datetime_shows_jalali_date_with_persian_digits` | زمان میلادی ذخیره‌شده به‌صورت شمسی با ارقام فارسی نمایش داده می‌شود. |
+| `test_fmt_datetime_drops_the_seconds` | نمایش فقط `HH:MM` است و ثانیه ندارد. |
+| `test_fmt_datetime_shows_a_dash_for_a_missing_time` | زمان خالی با خط تیره نمایش داده می‌شود. |
+| `test_displayed_jalali_time_converts_back_to_the_stored_time` (۵ حالت) | زمان شمسی نمایش‌داده‌شده به زمان ذخیره‌شده برمی‌گردد (شامل مرز نوروز و روز کبیسه)؛ فقط ثانیه از دست می‌رود. |
 
 ## قراردادها
 

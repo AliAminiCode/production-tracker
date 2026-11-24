@@ -105,7 +105,7 @@ def build_reports_page(page: ft.Page, services, conn) -> ft.Control:
                     o["code"],
                     o["part_name"],
                     f"{w.fmt(o['quantity'])} عدد",
-                    w.fmt(o["completed_at"]),
+                    w.fmt_datetime(o["completed_at"]),
                     f"{w.fmt(o['delivered_qty'])} عدد",
                     ft.TextButton(
                         content=w.text(
@@ -197,7 +197,7 @@ def build_reports_page(page: ft.Page, services, conn) -> ft.Control:
                 _info_item("قطعه", order["part_name"]),
                 _info_item("کد", order["code"]),
                 _info_item("تعداد سفارش", f"{w.fmt(order['quantity'])} عدد"),
-                _info_item("زمان تکمیل", w.fmt(order["completed_at"])),
+                _info_item("زمان تکمیل", w.fmt_datetime(order["completed_at"])),
                 _info_item("تحویل‌شده", f"{w.fmt(order['delivered_qty'])} عدد"),
             ]
         )
@@ -214,8 +214,8 @@ def build_reports_page(page: ft.Page, services, conn) -> ft.Control:
                 w.fmt(s["input_qty"]),
                 w.fmt(s["output_qty"]),
                 w.fmt(s["scrap_qty"]),
-                w.fmt(s["started_at"]),
-                w.fmt(s["finished_at"]),
+                w.fmt_datetime(s["started_at"]),
+                w.fmt_datetime(s["finished_at"]),
             ]
             for s in steps
         ]

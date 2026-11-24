@@ -108,7 +108,7 @@ Key constraints: one root step per part (partial unique index), a `done` step mu
 
 ## Jalali dates
 
-Times are picked with a Persian (Jalali) date picker plus a typed `HH:MM`, and shown with Persian digits. The database always stores Gregorian `YYYY-MM-DD HH:MM:SS`, so conversion happens only at the edge, in the UI.
+Times are picked with a Persian (Jalali) date picker plus a typed `HH:MM`. Times shown in the report tables are converted to Jalali too, with Persian digits. The database always stores Gregorian `YYYY-MM-DD HH:MM:SS`, so conversion happens only at the edge, in the UI.
 
 ## Project structure
 
@@ -140,7 +140,7 @@ production-tracker/
 
 ## Testing
 
-`pytest` runs against an in-memory database created from `schema.sql`. It covers the schema constraints, order creation, finishing a step (validation, unlocking children, filling `completed_at`, rollback on failure), both reports, the step trace, the seed data, and the tree layout and rendering.
+`pytest` runs against an in-memory database created from `schema.sql`. It covers the schema constraints, order creation, finishing a step (validation, unlocking children, filling `completed_at`, rollback on failure), both reports, the step trace, the seed data, the tree layout and rendering, and the UI display helpers (digits, typed input, Jalali time display).
 
 ```bash
 uv run pytest

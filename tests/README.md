@@ -24,9 +24,10 @@ The suite is not a classic test pyramid. Business rules and SQL are tightly coup
 | **Seed** | Sample data and sample orders built through `services` | `test_seed.py` |
 | **Tree layout** | The pure layout function, plus its use on real trace rows | `test_tree_layout.py` |
 | **Tree rendering** | `build_tree_view` builds a Flet control from real trace rows | `test_tree_view.py` |
+| **UI helpers** | Digit conversion, typed-input parsing and Jalali time display of `ui.widgets`, without a Flet page | `test_widgets.py` |
 | **UI pages** | Not covered here | — |
 
-Most of these are light integration tests: several real layers working together. The pure unit tests are in `test_tree_layout.py` (no Flet, no SQL); only its last test feeds it real trace rows from `services`.
+Most of these are light integration tests: several real layers working together. The pure unit tests are in `test_tree_layout.py` and `test_widgets.py` (no Flet page, no SQL); only the last test of `test_tree_layout.py` feeds real trace rows from `services` to the layout.
 
 The only fakes are three rollback tests that use `monkeypatch` to make one `db` function fail halfway. The database stays real, because the point is to prove that the real transaction leaves no half-written data.
 
@@ -205,6 +206,22 @@ Guards the boundary between `services` and the UI. It uses the sample orders fro
 |---|---|
 | `test_tree_builds_from_real_rows_with_done_steps` (2 cases: `P-001`, `P-002`) | Real trace rows that include done steps build a Flet control. |
 | `test_unknown_status_is_rejected` | A status the renderer cannot draw raises `ValueError`. |
+
+### `test_widgets.py`: UI display and input helpers
+
+Tests the plain helpers of `ui.widgets`; no Flet page and no database are needed.
+
+| Test | What it checks |
+|---|---|
+| `test_latin_digits_survive_a_persian_round_trip` (3 cases) | Latin digits turned into Persian digits and back come out unchanged. |
+| `test_persian_digits_survive_a_latin_round_trip` | A Jalali time text turned into Latin digits and back comes out unchanged. |
+| `test_arabic_indic_digits_are_read_as_latin` | Arabic-Indic digits are read as Latin digits. |
+| `test_parse_count_reads_persian_and_latin_digits` | A typed count works in both digit sets; bad text gives `None`. |
+| `test_parse_time_reads_persian_digits_and_adds_seconds` | A typed time becomes `YYYY-MM-DD HH:MM:SS`; bad text gives `None`. |
+| `test_fmt_datetime_shows_jalali_date_with_persian_digits` | A stored Gregorian time is shown as Jalali with Persian digits. |
+| `test_fmt_datetime_drops_the_seconds` | The display shows `HH:MM` without seconds. |
+| `test_fmt_datetime_shows_a_dash_for_a_missing_time` | A missing time is shown as a dash. |
+| `test_displayed_jalali_time_converts_back_to_the_stored_time` (5 cases) | The shown Jalali time converts back to the stored time, including the Nowruz edges and a leap day; only the seconds are lost. |
 
 ## Conventions
 
