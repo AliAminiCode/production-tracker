@@ -219,6 +219,26 @@ def create_workstation(conn: sqlite3.Connection, name: str) -> int:
         return db.insert_workstation(conn, clean_name)
 
 
+def create_operator(conn: sqlite3.Connection, first_name: str, last_name: str) -> int:
+    """Create an operator and return its id; reject empty or duplicate full names."""
+    clean_first = first_name.strip() if isinstance(first_name, str) else ""
+    clean_last = last_name.strip() if isinstance(last_name, str) else ""
+    if not clean_first:
+        raise ValidationError("نام اپراتور نمی‌تواند خالی باشد.")
+    if not clean_last:
+        raise ValidationError("نام خانوادگی اپراتور نمی‌تواند خالی باشد.")
+    # The UNIQUE pair compares exact text, so the normalized check is done here.
+    key = (_normalize_name(clean_first), _normalize_name(clean_last))
+    existing = {
+        (_normalize_name(op["first_name"]), _normalize_name(op["last_name"]))
+        for op in db.list_operators(conn)
+    }
+    if key in existing:
+        raise ValidationError("اپراتوری با این نام و نام خانوادگی قبلاً ثبت شده است.")
+    with conn:
+        return db.insert_operator(conn, clean_first, clean_last)
+
+
 def list_parts(conn: sqlite3.Connection) -> list[Part]:
     """Parts for the order form."""
     return [Part(**row) for row in db.list_parts(conn)]
