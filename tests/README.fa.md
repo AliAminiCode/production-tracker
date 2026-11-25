@@ -2,7 +2,7 @@
 
 [🇬🇧 English](README.md) · 🇮🇷 فارسی
 
-همه‌ی تست‌ها با `pytest` و روی یک **دیتابیس واقعی SQLite در حافظه** (`:memory:`) اجرا می‌شوند که از `schema.sql` واقعی ساخته شده است. هیچ چیزی جعلی (fake) نیست، به‌جز در سه تست rollback (پایین‌تر را ببینید).
+همه‌ی تست‌ها با `pytest` و روی یک **دیتابیس واقعی SQLite در حافظه** (`:memory:`) اجرا می‌شوند که از `schema.sql` واقعی ساخته شده است. هیچ چیزی جعلی (fake) نیست، به‌جز در چهار تست rollback (پایین‌تر را ببینید).
 
 ```bash
 uv run pytest            # run everything
@@ -20,6 +20,7 @@ uv run pytest --collect-only -q             # list tests without running them
 | **Schema** | قیدهای دیتابیس مستقیم با SQL، بدون `services` | `test_schema.py` |
 | **توابع `db`** | فقط توابع درج و خواندن | `test_db_insert.py`, `test_db_read.py` |
 | **`services` روی دیتابیس واقعی** (بزرگ‌ترین لایه) | قوانین، تراکنش‌ها و گزارش‌ها، با `db` و SQLite با هم | `test_create_order.py`, `test_complete_step.py`, `test_list_active_steps.py`, `test_expected_input_qty.py`, `test_get_drawing_path.py`, `test_multi_ordered_parts.py`, `test_completed_orders.py`, `test_order_trace.py` |
+| **داده‌ی تعریفی** (افزودن و ویرایش) | افزودن و ویرایش ایستگاه، اپراتور، قطعه و روند تولید (OPC)، با قاعده‌های تکراری و مسیر فایل | `test_workstations.py`, `test_operators.py`, `test_parts.py`, `test_opc_plan.py` |
 | **مرز خروجی `services`** | هیچ `sqlite3.Row` به UI نمی‌رسد: هر سرویس فهرست و گزارش، `dict` ساده با کلیدهای اعلام‌شده برمی‌گرداند | `test_services_boundary.py` |
 | **Seed** | داده‌ی نمونه و سفارش‌های نمونه که از طریق `services` ساخته می‌شوند | `test_seed.py` |
 | **چیدمان درخت** | تابع خالص چیدمان، به‌علاوه‌ی استفاده‌ی آن روی ردیف‌های واقعی trace | `test_tree_layout.py` |
@@ -27,9 +28,11 @@ uv run pytest --collect-only -q             # list tests without running them
 | **کمک‌های UI** | تبدیل ارقام، خواندن ورودی تایپ‌شده و نمایش شمسی زمان در `ui.widgets`، بدون صفحه‌ی Flet | `test_widgets.py` |
 | **صفحه‌های UI** | اینجا پوشش داده نشده‌اند | — |
 
-بیشتر این‌ها تست‌های یکپارچگی سبک‌اند: چند لایه‌ی واقعی که با هم کار می‌کنند. تست‌های واحد خالص در `test_tree_layout.py` و `test_widgets.py` هستند (بدون صفحه‌ی Flet و بدون SQL)؛ فقط آخرین تست `test_tree_layout.py` ردیف‌های واقعی trace را که از `services` می‌آیند به چیدمان می‌دهد.
+بیشتر این‌ها تست‌های یکپارچگی سبک‌اند: چند لایه‌ی واقعی که با هم کار می‌کنند. تست‌های واحد خالص در `test_tree_layout.py`، `test_widgets.py` و نیمه‌ی اول `test_opc_plan.py` هستند (بررسی شکل درخت؛ بدون صفحه‌ی Flet و بدون SQL)؛ فقط آخرین تست `test_tree_layout.py` ردیف‌های واقعی trace را که از `services` می‌آیند به چیدمان می‌دهد.
 
-تنها جعلی‌ها سه تست rollback‌اند که با `monkeypatch` یک تابع `db` را در میانه‌ی کار شکست می‌دهند. دیتابیس باز هم واقعی است، چون هدف اثبات این است که تراکنش واقعی هیچ داده‌ی نیمه‌نوشته‌ای باقی نمی‌گذارد.
+تنها جعلی‌ها چهار تست rollback‌اند که با `monkeypatch` یک تابع `db` را در میانه‌ی کار شکست می‌دهند. دیتابیس باز هم واقعی است، چون هدف اثبات این است که تراکنش واقعی هیچ داده‌ی نیمه‌نوشته‌ای باقی نمی‌گذارد. این‌ها در `test_create_order.py`، `test_complete_step.py` (دو تا) و `test_opc_plan.py` هستند.
+
+توابعی که فقط یک نوشتن دارند (مثل `create_workstation` و `update_part`) تست rollback ندارند: با یک `INSERT` یا `UPDATE` چیزی نیمه‌نوشته نمی‌ماند.
 
 ## راه‌اندازی مشترک (`conftest.py`)
 
@@ -43,7 +46,7 @@ uv run pytest --collect-only -q             # list tests without running them
 - `P-001`: یک زنجیره‌ی ۴ مرحله‌ای (برش، CNC، رنگ‌کاری، مونتاژ).
 - `P-002`: یک درخت. برش، بعد CNC، بعد دو شاخه‌ی موازی (رنگ‌کاری و پولیش) که هر دو برگ‌اند.
 
-helperهای کوچکی مثل `_part_id`، `_new_order` و `_order_step_id` عمداً در هر فایل تکرار شده‌اند. fixture نیستند، پس هر فایل را می‌شود جداگانه خواند.
+helperهای کوچکی مثل `_part_id`، `_new_order`، `_order_step_id`، `_station_id` و `_operator_id` عمداً در هر فایل تکرار شده‌اند. fixture نیستند، پس هر فایل را می‌شود جداگانه خواند.
 
 ## فایل به فایل
 
@@ -169,6 +172,114 @@ helperهای کوچکی مثل `_part_id`، `_new_order` و `_order_step_id` ع�
 | `test_unfinished_steps_have_no_operator_or_scrap` | مرحله‌هایی که هنوز تمام نشده‌اند اپراتور و ضایعات ندارند. |
 | `test_unknown_order_is_rejected` | id سفارش ناشناس `ValidationError` می‌دهد. |
 
+### `test_workstations.py`: افزودن و تغییر نام ایستگاه
+
+نام‌ها بعد از نرمال‌سازی مقایسه می‌شوند (`ي`/`ك` عربی به `ی`/`ک` فارسی تبدیل می‌شوند و فاصله‌های اضافه یکی می‌شوند)، چون قید `UNIQUE` فقط متن دقیق را مقایسه می‌کند. مجموع: ۱۸ تست.
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_create_workstation_saves_the_name_and_returns_its_id` | نام با حذف فاصله‌های دو سر ذخیره می‌شود و id تازه برمی‌گردد. |
+| `test_empty_name_is_rejected` (۳ حالت: خالی، فقط فاصله، `None`) | نام خالی رد می‌شود؛ چیزی ذخیره نمی‌شود. |
+| `test_duplicate_name_is_rejected` | نام یک ایستگاه موجود رد می‌شود؛ همان یکی می‌ماند. |
+| `test_duplicate_with_extra_spaces_is_rejected` | همان نام با فاصله‌ی اضافه هم تکراری است. |
+| `test_duplicate_with_arabic_letters_is_rejected` | همان نام با `ك` و `ي` عربی تکراری است. |
+| `test_different_name_is_accepted` | نام متفاوت پذیرفته می‌شود (کنترل مثبت). |
+| `test_update_workstation_saves_the_stripped_name` | تغییر نام، نام تازه را با حذف فاصله‌های دو سر ذخیره می‌کند. |
+| `test_update_does_not_touch_other_workstations` | بعد از تغییر نام، بقیه‌ی ایستگاه‌ها نامشان را حفظ می‌کنند. |
+| `test_update_unknown_workstation_is_rejected` | id ناشناس رد می‌شود. |
+| `test_update_with_empty_name_is_rejected` (۳ حالت) | نام تازه‌ی خالی رد می‌شود؛ نام قبلی می‌ماند. |
+| `test_update_to_another_stations_name_is_rejected` | تغییر به نام ایستگاه دیگر رد می‌شود؛ هر دو ایستگاه نامشان را حفظ می‌کنند. |
+| `test_update_to_another_stations_name_with_arabic_letters_is_rejected` | همین بررسی وقتی نام دیگر فقط در حروف عربی فرق دارد. |
+| `test_update_with_the_same_name_is_accepted` | ذخیره‌ی ایستگاه با نام خودش تکراری نیست (خودِ ایستگاه کنار گذاشته می‌شود). |
+| `test_update_can_fix_arabic_letters_in_its_own_name` | ایستگاهی که با حروف عربی ذخیره شده می‌تواند به املای فارسی تغییر کند. |
+
+### `test_operators.py`: افزودن و تغییر نام اپراتور
+
+کلید یکتا **جفت** (نام، نام خانوادگی) است و بعد از نرمال‌سازی مقایسه می‌شود. مجموع: ۲۶ تست.
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_create_operator_saves_stripped_names_and_returns_its_id` | هر دو نام با حذف فاصله‌های دو سر ذخیره می‌شوند و id تازه برمی‌گردد. |
+| `test_empty_name_part_is_rejected` (۶ حالت) | نام یا نام خانوادگی خالی (خالی، فقط فاصله، `None`) رد می‌شود؛ چیزی ذخیره نمی‌شود. |
+| `test_duplicate_full_name_is_rejected` | نام کامل موجود رد می‌شود. |
+| `test_duplicate_with_extra_spaces_is_rejected` | همان نام کامل با فاصله‌ی اضافه تکراری است. |
+| `test_duplicate_with_arabic_letters_is_rejected` | همان نام کامل با `ي` و `ك` عربی تکراری است. |
+| `test_same_first_name_with_a_different_last_name_is_accepted` | دو نفر می‌توانند نام یکسان داشته باشند. |
+| `test_same_last_name_with_a_different_first_name_is_accepted` | دو نفر می‌توانند نام خانوادگی یکسان داشته باشند. |
+| `test_update_operator_saves_the_stripped_names` | هر دو نام تازه با حذف فاصله‌های دو سر ذخیره می‌شوند. |
+| `test_update_does_not_touch_other_operators` | بعد از ویرایش، بقیه‌ی اپراتورها بدون تغییرند. |
+| `test_update_unknown_operator_is_rejected` | id ناشناس رد می‌شود. |
+| `test_update_with_an_empty_name_part_is_rejected` (۶ حالت) | نام یا نام خانوادگی خالی رد می‌شود؛ نام قبلی می‌ماند. |
+| `test_update_to_another_operators_full_name_is_rejected` | تغییر به نام کامل اپراتور موجود رد می‌شود؛ نسخه‌ی تکراری ساخته نمی‌شود. |
+| `test_update_to_another_operators_name_with_arabic_letters_is_rejected` | همین بررسی وقتی نام دیگر فقط در حروف عربی فرق دارد. |
+| `test_update_with_the_same_full_name_is_accepted` | ذخیره‌ی اپراتور با همان نام تکراری نیست. |
+| `test_update_can_change_only_the_last_name` | تغییر فقط نام خانوادگی کار می‌کند. |
+| `test_update_can_fix_arabic_letters_in_its_own_name` | اپراتوری که با حروف عربی ذخیره شده می‌تواند به املای فارسی اصلاح شود. |
+
+### `test_parts.py`: افزودن و ویرایش قطعه
+
+در اسکیما فقط `code` یکتا است، پس نام قطعه‌ها می‌تواند تکراری باشد. مسیر نقشه باید نسبت به `drawings/` باشد (نه مطلق و بدون بخش `..`) و یک فایل نقشه فقط به یک قطعه تعلق دارد (مثل ویندوز مقایسه می‌شود: حروف بزرگ و کوچک و جداکننده مهم نیست). وجود فایل PDF هنگام ساخت چک نمی‌شود؛ هنگام باز کردن فایل چک می‌شود. مجموع: ۴۷ تست.
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_create_part_saves_stripped_values_and_returns_its_id` | کد، نام و مسیر با حذف فاصله‌های دو سر ذخیره می‌شوند و id تازه برمی‌گردد. |
+| `test_empty_field_is_rejected` (۹ حالت) | کد، نام یا مسیر خالی (خالی، فقط فاصله، `None`) رد می‌شود؛ چیزی ذخیره نمی‌شود. |
+| `test_duplicate_code_is_rejected` | کد موجود رد می‌شود. |
+| `test_duplicate_code_with_extra_spaces_is_rejected` | همان کد با فاصله‌ی اضافه تکراری است. |
+| `test_different_code_is_accepted` | کد تازه پذیرفته می‌شود (کنترل مثبت). |
+| `test_same_name_with_a_different_code_is_accepted` | یک قطعه می‌تواند نام قطعه‌ی دیگر را تکرار کند. |
+| `test_unsafe_drawing_path_is_rejected` (۶ حالت) | مسیرهای مطلق (`C:\...`، `/...`، `\...`) و مسیرهای دارای بخش `..` رد می‌شوند. |
+| `test_safe_relative_drawing_path_is_accepted` (۴ حالت) | مسیرهای نسبی مجازند، از جمله `my..file.pdf` (`..` داخل یک نام، بخش `..` نیست). |
+| `test_drawing_file_used_by_another_part_is_rejected` (۳ حالت) | فایلی که قطعه‌ی دیگری دارد رد می‌شود، حتی با حروف متفاوت یا پیشوند `./`. |
+| `test_same_file_with_another_separator_or_case_is_rejected` | `sub/a.pdf` و `SUB\A.pdf` یک فایل‌اند. |
+| `test_update_part_saves_stripped_values` | ویرایش، کد و نام و مسیر را با حذف فاصله‌های دو سر ذخیره می‌کند. |
+| `test_update_does_not_touch_other_parts` | بعد از ویرایش، قطعه‌ی دیگر مقادیرش را حفظ می‌کند. |
+| `test_update_unknown_part_is_rejected` | id ناشناس رد می‌شود. |
+| `test_update_with_an_empty_field_is_rejected` (۷ حالت) | کد، نام یا مسیر خالی رد می‌شود؛ قطعه کد قبلی‌اش را نگه می‌دارد. |
+| `test_update_with_an_unsafe_path_is_rejected` (۳ حالت) | مسیر ناامن رد می‌شود؛ قطعه تغییر نمی‌کند. |
+| `test_update_to_another_parts_code_is_rejected` | تغییر به کد قطعه‌ی دیگر رد می‌شود. |
+| `test_update_to_another_parts_drawing_is_rejected` (۲ حالت) | تغییر به فایل قطعه‌ی دیگر رد می‌شود، حتی با حروف متفاوت؛ مسیر قبلی می‌ماند. |
+| `test_update_with_its_own_code_and_drawing_is_accepted` | نگه داشتن کد و فایل خودش تکراری نیست (خودِ قطعه کنار گذاشته می‌شود). |
+| `test_update_can_change_only_the_drawing_case` | تغییر فقط حروف بزرگ و کوچک نام فایل خودش مجاز است. |
+| `test_update_name_to_another_parts_name_is_accepted` | نام‌ها می‌توانند تکراری باشند، پس این ویرایش پذیرفته می‌شود. |
+
+### `test_opc_plan.py`: روند تولید (OPC)
+
+دو بخش در یک فایل. یک روند فهرستی از مرحله‌ها با `step_no`، `workstation_id`، `parent_step_no` (برای ریشه `None`) و `description` است. مجموع: ۳۰ تست.
+
+**۱. شکل درخت** (`_validate_opc_tree`، خالص: بدون دیتابیس و بدون fixture)
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_valid_chain_is_accepted` | یک زنجیره پذیرفته می‌شود. |
+| `test_valid_tree_with_two_branches_is_accepted` | درخت با دو شاخه‌ی موازی پذیرفته می‌شود. |
+| `test_steps_may_be_listed_in_any_order` | ترتیب فهرست اهمیتی ندارد. |
+| `test_empty_plan_is_rejected` | روند بدون مرحله رد می‌شود. |
+| `test_invalid_step_number_is_rejected` (۶ حالت: `0`، `-1`، `"2"`، `1.5`، `None`، `True`) | فقط عدد صحیح مثبت `step_no` معتبر است. |
+| `test_duplicate_step_number_is_rejected` | دو مرحله با شماره‌ی یکسان رد می‌شود. |
+| `test_empty_description_is_rejected` (۳ حالت) | شرح خالی رد می‌شود. |
+| `test_plan_without_a_root_is_rejected` | روندی که همه‌ی مرحله‌هایش والد دارند رد می‌شود. |
+| `test_plan_with_two_roots_is_rejected` | دقیقاً یک ریشه لازم است. |
+| `test_missing_parent_is_rejected` | والدی که در روند نیست رد می‌شود. |
+| `test_step_that_is_its_own_parent_is_rejected` | مرحله‌ای که والد خودش است رد می‌شود (چک حلقه آن را می‌گیرد). |
+| `test_cycle_detached_from_the_root_is_rejected` | حلقه‌ای که از ریشه به آن نمی‌رسیم رد می‌شود. |
+
+**۲. `create_opc_plan`** (دیتابیس واقعی، یک تراکنش)
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_chain_is_saved_with_parents_linked` | هر مرحله‌ی ذخیره‌شده به id واقعی والدش اشاره می‌کند. |
+| `test_tree_branches_both_point_to_their_parent` | هر دو شاخه‌ی موازی به یک والد اشاره می‌کنند. |
+| `test_steps_listed_in_any_order_are_saved_correctly` | فهرست به‌هم‌ریخته هم والدها را درست وصل می‌کند (والد اول ذخیره می‌شود). |
+| `test_description_and_station_are_saved` | شرح با حذف فاصله‌های دو سر ذخیره می‌شود و ایستگاه حفظ می‌شود. |
+| `test_part_with_a_saved_plan_can_be_ordered` | قطعه‌ای که روند تازه گرفته قابل سفارش است: ریشه `active` و بقیه `locked`. |
+| `test_unknown_part_is_rejected_for_a_plan` | id قطعه‌ی ناشناس رد می‌شود. |
+| `test_part_that_already_has_a_plan_is_rejected` | قطعه‌ای که از قبل مرحله دارد رد می‌شود؛ ۴ مرحله‌اش می‌ماند. |
+| `test_second_plan_for_the_same_part_is_rejected` | روند دوم برای همان قطعه رد می‌شود؛ روند اول می‌ماند. |
+| `test_unknown_workstation_is_rejected_and_nothing_is_saved` | ایستگاه ناشناس رد می‌شود؛ هیچ مرحله‌ای ذخیره نمی‌شود. |
+| `test_broken_tree_is_rejected_and_nothing_is_saved` | درخت خراب پیش از هر نوشتن رد می‌شود. |
+| `test_failure_midway_leaves_no_partial_plan` | **Rollback.** درج مرحله‌ی سوم عمداً شکست می‌خورد؛ بعد از آن هیچ مرحله‌ای از روند نمی‌ماند. |
+
 ### `test_services_boundary.py`: هیچ `sqlite3.Row` از `services` بیرون نمی‌آید
 
 مرز بین `services` و UI را نگهبانی می‌کند. از سفارش‌های نمونه‌ی `seed.populate_sample_orders` استفاده می‌کند تا هر سرویس ردیفی برای برگرداندن داشته باشد.
@@ -230,4 +341,5 @@ helperهای کوچکی مثل `_part_id`، `_new_order` و `_order_step_id` ع�
 - تست‌ها می‌توانند برای آماده‌سازی یا بررسی داده مستقیم SQL بنویسند. فقط `ui/` و `services.py` اجازه‌ی داشتن SQL ندارند.
 - `services` ردیف‌ها را به‌صورت `dict` ساده (با `TypedDict` اعلام‌شده) برمی‌گرداند، پس تست‌های `services` ردیف‌ها را با کلید می‌خوانند. توابع `db` هنوز `sqlite3.Row` برمی‌گردانند و تست‌هایی که مستقیم `db` را صدا می‌زنند هم آن‌ها را با کلید می‌خوانند.
 - تست‌های rollback تابع را در ماژول `db` patch می‌کنند، که کار می‌کند چون `services` آن را به‌صورت `db.<name>` صدا می‌زند.
+- تست‌های توابع ویرایش علاوه بر تغییر، چیزهای بدون تغییر را هم بررسی می‌کنند: بعد از ویرایش ردشده مقدارهای قبلی هنوز هستند، و ذخیره‌ی یک رکورد با مقدارهای خودش تکراری حساب نمی‌شود.
 - تست‌هایی که چند مرحله را تمام می‌کنند زمان‌هایی مطابق روند می‌گذارند: مرحله‌ی N از `(8 + N):00` تا `(9 + N):00` اجرا می‌شود، پس هیچ مرحله‌ای قبل از پایان والدش شروع نمی‌شود.

@@ -2,7 +2,7 @@
 
 🇬🇧 English · [🇮🇷 فارسی](README.fa.md)
 
-All tests run with `pytest` against a **real SQLite database in memory** (`:memory:`), built from the real `schema.sql`. Nothing is faked except in three rollback tests (see below).
+All tests run with `pytest` against a **real SQLite database in memory** (`:memory:`), built from the real `schema.sql`. Nothing is faked except in four rollback tests (see below).
 
 ```bash
 uv run pytest            # run everything
@@ -20,6 +20,7 @@ The suite is not a classic test pyramid. Business rules and SQL are tightly coup
 | **Schema** | Database constraints directly with SQL, without `services` | `test_schema.py` |
 | **`db` functions** | Insert and read helpers alone | `test_db_insert.py`, `test_db_read.py` |
 | **`services` on a real DB** (the largest layer) | Rules, transactions and reports, through `db` and SQLite together | `test_create_order.py`, `test_complete_step.py`, `test_list_active_steps.py`, `test_expected_input_qty.py`, `test_get_drawing_path.py`, `test_multi_ordered_parts.py`, `test_completed_orders.py`, `test_order_trace.py` |
+| **Definition data** (create and edit) | Adding and editing workstations, operators, parts and process plans (OPC), with their duplicate and path rules | `test_workstations.py`, `test_operators.py`, `test_parts.py`, `test_opc_plan.py` |
 | **`services` output boundary** | No `sqlite3.Row` reaches the UI: every list and report service returns plain dicts with the declared keys | `test_services_boundary.py` |
 | **Seed** | Sample data and sample orders built through `services` | `test_seed.py` |
 | **Tree layout** | The pure layout function, plus its use on real trace rows | `test_tree_layout.py` |
@@ -27,9 +28,11 @@ The suite is not a classic test pyramid. Business rules and SQL are tightly coup
 | **UI helpers** | Digit conversion, typed-input parsing and Jalali time display of `ui.widgets`, without a Flet page | `test_widgets.py` |
 | **UI pages** | Not covered here | — |
 
-Most of these are light integration tests: several real layers working together. The pure unit tests are in `test_tree_layout.py` and `test_widgets.py` (no Flet page, no SQL); only the last test of `test_tree_layout.py` feeds real trace rows from `services` to the layout.
+Most of these are light integration tests: several real layers working together. The pure unit tests are in `test_tree_layout.py`, `test_widgets.py` and the first half of `test_opc_plan.py` (the tree shape check, no Flet page and no SQL); only the last test of `test_tree_layout.py` feeds real trace rows from `services` to the layout.
 
-The only fakes are three rollback tests that use `monkeypatch` to make one `db` function fail halfway. The database stays real, because the point is to prove that the real transaction leaves no half-written data.
+The only fakes are four rollback tests that use `monkeypatch` to make one `db` function fail halfway. The database stays real, because the point is to prove that the real transaction leaves no half-written data. They are in `test_create_order.py`, `test_complete_step.py` (two) and `test_opc_plan.py`.
+
+The single-write functions (`create_workstation`, `update_part` and the like) have no rollback test: with one `INSERT` or `UPDATE` there is nothing that can be left half-written.
 
 ## Shared setup (`conftest.py`)
 
@@ -43,7 +46,7 @@ Sample parts used in many tests:
 - `P-001`: a chain of 4 steps (cut, CNC, paint, assembly).
 - `P-002`: a tree. Cut, then CNC, then two parallel branches (paint and polish) that are both leaves.
 
-Small helpers such as `_part_id`, `_new_order` and `_order_step_id` are repeated in each file on purpose. They are not fixtures, so each file can be read on its own.
+Small helpers such as `_part_id`, `_new_order`, `_order_step_id`, `_station_id` and `_operator_id` are repeated in each file on purpose. They are not fixtures, so each file can be read on its own.
 
 ## File by file
 
@@ -169,6 +172,114 @@ Uses pytest's `tmp_path` as the drawings folder, so no real PDF is needed.
 | `test_unfinished_steps_have_no_operator_or_scrap` | Steps not done yet have no operator and no scrap value. |
 | `test_unknown_order_is_rejected` | An unknown order id gives a `ValidationError`. |
 
+### `test_workstations.py`: add and rename workstations
+
+Names are compared after normalizing (Arabic `ي`/`ك` become Persian `ی`/`ک`, extra spaces collapse), because the `UNIQUE` constraint compares exact text only. Total: 18 tests.
+
+| Test | What it checks |
+|---|---|
+| `test_create_workstation_saves_the_name_and_returns_its_id` | The name is saved with spaces stripped and the new id is returned. |
+| `test_empty_name_is_rejected` (3 cases: empty, spaces only, `None`) | An empty name is rejected; nothing is saved. |
+| `test_duplicate_name_is_rejected` | The name of an existing station is rejected; it stays single. |
+| `test_duplicate_with_extra_spaces_is_rejected` | The same name with extra spaces around it is still a duplicate. |
+| `test_duplicate_with_arabic_letters_is_rejected` | The same name typed with Arabic `ك` and `ي` is a duplicate. |
+| `test_different_name_is_accepted` | A different name is accepted (the positive control). |
+| `test_update_workstation_saves_the_stripped_name` | Renaming saves the new name with spaces stripped. |
+| `test_update_does_not_touch_other_workstations` | After a rename, every other station keeps its name. |
+| `test_update_unknown_workstation_is_rejected` | An unknown id is rejected. |
+| `test_update_with_empty_name_is_rejected` (3 cases) | An empty new name is rejected; the old name stays. |
+| `test_update_to_another_stations_name_is_rejected` | Renaming to the name of another station is rejected; both stations keep their names. |
+| `test_update_to_another_stations_name_with_arabic_letters_is_rejected` | The same check when the other name differs only by Arabic letters. |
+| `test_update_with_the_same_name_is_accepted` | Saving a station with its own name is not a duplicate (the station itself is skipped). |
+| `test_update_can_fix_arabic_letters_in_its_own_name` | A station stored with Arabic letters can be renamed to the Persian spelling. |
+
+### `test_operators.py`: add and rename operators
+
+The unique key is the **pair** (first name, last name), compared after normalizing. Total: 26 tests.
+
+| Test | What it checks |
+|---|---|
+| `test_create_operator_saves_stripped_names_and_returns_its_id` | Both names are saved with spaces stripped and the new id is returned. |
+| `test_empty_name_part_is_rejected` (6 cases) | An empty first name or an empty last name (empty, spaces only, `None`) is rejected; nothing is saved. |
+| `test_duplicate_full_name_is_rejected` | An existing full name is rejected. |
+| `test_duplicate_with_extra_spaces_is_rejected` | The same full name with extra spaces is a duplicate. |
+| `test_duplicate_with_arabic_letters_is_rejected` | The same full name with Arabic `ي` and `ك` is a duplicate. |
+| `test_same_first_name_with_a_different_last_name_is_accepted` | Two people may share a first name. |
+| `test_same_last_name_with_a_different_first_name_is_accepted` | Two people may share a last name. |
+| `test_update_operator_saves_the_stripped_names` | Both new names are saved with spaces stripped. |
+| `test_update_does_not_touch_other_operators` | After an edit, every other operator is unchanged. |
+| `test_update_unknown_operator_is_rejected` | An unknown id is rejected. |
+| `test_update_with_an_empty_name_part_is_rejected` (6 cases) | An empty first or last name is rejected; the old name stays. |
+| `test_update_to_another_operators_full_name_is_rejected` | Changing to the full name of an existing operator is rejected; no copy is created. |
+| `test_update_to_another_operators_name_with_arabic_letters_is_rejected` | The same check when the other name differs only by Arabic letters. |
+| `test_update_with_the_same_full_name_is_accepted` | Saving an operator with the same name is not a duplicate. |
+| `test_update_can_change_only_the_last_name` | Changing only the last name works. |
+| `test_update_can_fix_arabic_letters_in_its_own_name` | An operator stored with Arabic letters can be fixed to the Persian spelling. |
+
+### `test_parts.py`: add and edit parts
+
+Only `code` is `UNIQUE` in the schema, so part names may repeat. The drawing path must be relative to `drawings/` (not absolute, no `..` part), and one drawing file belongs to one part (compared like Windows does: case and separators ignored). The existence of the PDF file is not checked here; it is checked when the file is opened. Total: 47 tests.
+
+| Test | What it checks |
+|---|---|
+| `test_create_part_saves_stripped_values_and_returns_its_id` | Code, name and path are saved with spaces stripped and the new id is returned. |
+| `test_empty_field_is_rejected` (9 cases) | An empty code, name or path (empty, spaces only, `None`) is rejected; nothing is saved. |
+| `test_duplicate_code_is_rejected` | An existing code is rejected. |
+| `test_duplicate_code_with_extra_spaces_is_rejected` | The same code with extra spaces is a duplicate. |
+| `test_different_code_is_accepted` | A new code is accepted (the positive control). |
+| `test_same_name_with_a_different_code_is_accepted` | A part may reuse another part's name. |
+| `test_unsafe_drawing_path_is_rejected` (6 cases) | Absolute paths (`C:\...`, `/...`, `\...`) and paths with a `..` part are rejected. |
+| `test_safe_relative_drawing_path_is_accepted` (4 cases) | Relative paths are allowed, including `my..file.pdf` (`..` inside a name is not a `..` part). |
+| `test_drawing_file_used_by_another_part_is_rejected` (3 cases) | A file already used by another part is rejected, also with different case or a `./` prefix. |
+| `test_same_file_with_another_separator_or_case_is_rejected` | `sub/a.pdf` and `SUB\A.pdf` are the same file. |
+| `test_update_part_saves_stripped_values` | An edit saves code, name and path with spaces stripped. |
+| `test_update_does_not_touch_other_parts` | After an edit, the other part keeps its values. |
+| `test_update_unknown_part_is_rejected` | An unknown id is rejected. |
+| `test_update_with_an_empty_field_is_rejected` (7 cases) | An empty code, name or path is rejected; the part keeps its old code. |
+| `test_update_with_an_unsafe_path_is_rejected` (3 cases) | An unsafe path is rejected; the part is unchanged. |
+| `test_update_to_another_parts_code_is_rejected` | Changing to the code of another part is rejected. |
+| `test_update_to_another_parts_drawing_is_rejected` (2 cases) | Changing to a file used by another part is rejected, also with different case; the old path stays. |
+| `test_update_with_its_own_code_and_drawing_is_accepted` | Keeping its own code and file is not a duplicate (the part itself is skipped). |
+| `test_update_can_change_only_the_drawing_case` | Changing only the case of its own file name is allowed. |
+| `test_update_name_to_another_parts_name_is_accepted` | Names may repeat, so this edit is accepted. |
+
+### `test_opc_plan.py`: the process plan (OPC)
+
+Two sections in one file. A plan is a list of steps with `step_no`, `workstation_id`, `parent_step_no` (`None` for the root) and `description`. Total: 30 tests.
+
+**1. Tree shape** (`_validate_opc_tree`, pure: no database, no fixtures)
+
+| Test | What it checks |
+|---|---|
+| `test_valid_chain_is_accepted` | A chain passes. |
+| `test_valid_tree_with_two_branches_is_accepted` | A tree with two parallel branches passes. |
+| `test_steps_may_be_listed_in_any_order` | The order of the list does not matter. |
+| `test_empty_plan_is_rejected` | A plan without steps is rejected. |
+| `test_invalid_step_number_is_rejected` (6 cases: `0`, `-1`, `"2"`, `1.5`, `None`, `True`) | Only a positive integer is a valid `step_no`. |
+| `test_duplicate_step_number_is_rejected` | Two steps with the same number are rejected. |
+| `test_empty_description_is_rejected` (3 cases) | An empty description is rejected. |
+| `test_plan_without_a_root_is_rejected` | A plan where every step has a parent is rejected. |
+| `test_plan_with_two_roots_is_rejected` | Exactly one root is required. |
+| `test_missing_parent_is_rejected` | A parent that is not in the plan is rejected. |
+| `test_step_that_is_its_own_parent_is_rejected` | A step that is its own parent is rejected (caught by the cycle check). |
+| `test_cycle_detached_from_the_root_is_rejected` | A cycle the root cannot reach is rejected. |
+
+**2. `create_opc_plan`** (real database, one transaction)
+
+| Test | What it checks |
+|---|---|
+| `test_chain_is_saved_with_parents_linked` | Every saved step points to the real id of its parent. |
+| `test_tree_branches_both_point_to_their_parent` | Both parallel branches point to the same parent. |
+| `test_steps_listed_in_any_order_are_saved_correctly` | A shuffled list still links parents correctly (parents are saved first). |
+| `test_description_and_station_are_saved` | The description is saved stripped and the station is kept. |
+| `test_part_with_a_saved_plan_can_be_ordered` | A part with a new plan can be ordered: the root is `active`, the rest `locked`. |
+| `test_unknown_part_is_rejected_for_a_plan` | An unknown part id is rejected. |
+| `test_part_that_already_has_a_plan_is_rejected` | A part that already has steps is rejected; its 4 steps stay. |
+| `test_second_plan_for_the_same_part_is_rejected` | A second plan for the same part is rejected; the first stays. |
+| `test_unknown_workstation_is_rejected_and_nothing_is_saved` | An unknown station is rejected; no step is saved. |
+| `test_broken_tree_is_rejected_and_nothing_is_saved` | A broken tree is rejected before anything is written. |
+| `test_failure_midway_leaves_no_partial_plan` | **Rollback.** The third step insert is made to fail; afterwards no step of the plan exists. |
+
 ### `test_services_boundary.py`: no `sqlite3.Row` leaves `services`
 
 Guards the boundary between `services` and the UI. It uses the sample orders from `seed.populate_sample_orders`, so every service has rows to return.
@@ -230,4 +341,5 @@ Tests the plain helpers of `ui.widgets`; no Flet page and no database are needed
 - Tests may write SQL directly to prepare or inspect data. Only `ui/` and `services.py` are forbidden from containing SQL.
 - `services` returns plain dicts (declared as `TypedDict`s), so tests of `services` read rows by key. The `db` helpers still return `sqlite3.Row`, and tests that call `db` directly read those by key as well.
 - Rollback tests patch the function in the `db` module, which works because `services` calls it as `db.<name>`.
+- Tests of an edit function also check what stayed the same: after a rejected edit, the old values are still there, and saving a record with its own values is not a duplicate.
 - Tests that finish several steps use times that follow the plan: step N runs from `(8 + N):00` to `(9 + N):00`, so no step starts before its parent has finished.
