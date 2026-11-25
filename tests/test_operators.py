@@ -75,6 +75,7 @@ def test_same_last_name_with_a_different_first_name_is_accepted(seeded):
 
     assert ("یاسر", "احمدی") in _full_names(seeded)
 
+
 # ---------------------------------------------------------------- update_operator
 
 

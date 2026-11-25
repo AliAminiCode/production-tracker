@@ -265,7 +265,9 @@ def create_operator(conn: sqlite3.Connection, first_name: str, last_name: str) -
         return db.insert_operator(conn, clean_first, clean_last)
 
 
-def update_operator(conn: sqlite3.Connection, operator_id: int, first_name: str, last_name: str) -> None:
+def update_operator(
+    conn: sqlite3.Connection, operator_id: int, first_name: str, last_name: str
+) -> None:
     """Rename an operator; reject an unknown id, empty names or a duplicate full name."""
     clean_first = _clean_text(first_name)
     clean_last = _clean_text(last_name)
@@ -329,6 +331,38 @@ def create_part(
         raise ValidationError("این فایل نقشه قبلاً برای قطعه‌ی دیگری ثبت شده است.")
     with conn:
         return db.insert_part(conn, clean_code, clean_name, clean_path)
+
+
+def update_part(
+    conn: sqlite3.Connection, part_id: int, code: str, name: str, drawing_pdf_path: str
+) -> None:
+    """Edit a part; reject an unknown id, bad fields, a duplicate code or file."""
+    clean_code = _clean_text(code)
+    clean_name = _clean_text(name)
+    clean_path = _clean_text(drawing_pdf_path)
+    if not clean_code:
+        raise ValidationError("کد قطعه نمی‌تواند خالی باشد.")
+    if not clean_name:
+        raise ValidationError("نام قطعه نمی‌تواند خالی باشد.")
+    if not clean_path:
+        raise ValidationError("مسیر فایل نقشه نمی‌تواند خالی باشد.")
+    if not _is_safe_relative_path(clean_path):
+        raise ValidationError(
+            "مسیر فایل نقشه باید نسبت به پوشه‌ی نقشه‌ها باشد "
+            "(بدون مسیر کامل و بدون «..»)."
+        )
+    parts = db.list_parts(conn)
+    if not any(part["part_id"] == part_id for part in parts):
+        raise ValidationError("قطعه‌ی انتخاب‌شده وجود ندارد.")
+    # The part itself is skipped, so saving its own code or file again is allowed.
+    others = [part for part in parts if part["part_id"] != part_id]
+    if any(part["code"] == clean_code for part in others):
+        raise ValidationError("قطعه‌ای با این کد قبلاً ثبت شده است.")
+    path_key = _path_key(clean_path)
+    if any(_path_key(part["drawing_pdf_path"]) == path_key for part in others):
+        raise ValidationError("این فایل نقشه قبلاً برای قطعه‌ی دیگری ثبت شده است.")
+    with conn:
+        db.update_part(conn, part_id, clean_code, clean_name, clean_path)
 
 
 def _validate_opc_tree(steps: list[dict]) -> None:

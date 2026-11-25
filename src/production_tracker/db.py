@@ -49,7 +49,9 @@ def insert_operator(conn: sqlite3.Connection, first_name: str, last_name: str) -
     return cursor.lastrowid
 
 
-def update_operator(conn: sqlite3.Connection, operator_id: int, first_name: str, last_name: str) -> int:
+def update_operator(
+    conn: sqlite3.Connection, operator_id: int, first_name: str, last_name: str
+) -> int:
     """Change an operator's names; return rows changed (0 if the id is unknown)."""
     cursor = conn.execute(
         "UPDATE operators SET first_name = ?, last_name = ? WHERE operator_id = ?",
@@ -67,6 +69,17 @@ def insert_part(
         (code, name, drawing_pdf_path),
     )
     return cursor.lastrowid
+
+
+def update_part(
+    conn: sqlite3.Connection, part_id: int, code: str, name: str, drawing_pdf_path: str
+) -> int:
+    """Change a part's fields; return rows changed (0 if the id is unknown)."""
+    cursor = conn.execute(
+        "UPDATE parts SET code = ?, name = ?, drawing_pdf_path = ? WHERE part_id = ?",
+        (code, name, drawing_pdf_path, part_id),
+    )
+    return cursor.rowcount
 
 
 def insert_opc_step(
