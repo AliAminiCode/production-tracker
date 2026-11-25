@@ -31,6 +31,15 @@ def insert_workstation(conn: sqlite3.Connection, name: str) -> int:
     return cursor.lastrowid
 
 
+def update_workstation(conn: sqlite3.Connection, workstation_id: int, name: str) -> int:
+    """Change a workstation's name; return rows changed (0 if the id is unknown)."""
+    cursor = conn.execute(
+        "UPDATE workstations SET name = ? WHERE workstation_id = ?",
+        (name, workstation_id),
+    )
+    return cursor.rowcount
+
+
 def insert_operator(conn: sqlite3.Connection, first_name: str, last_name: str) -> int:
     """Insert an operator and return its new id."""
     cursor = conn.execute(

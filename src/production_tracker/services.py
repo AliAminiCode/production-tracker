@@ -224,6 +224,27 @@ def create_workstation(conn: sqlite3.Connection, name: str) -> int:
         return db.insert_workstation(conn, clean_name)
 
 
+def update_workstation(
+    conn: sqlite3.Connection, workstation_id: int, name: str
+) -> None:
+    """Rename a workstation; reject an unknown id, an empty or a duplicate name."""
+    clean_name = _clean_text(name)
+    if not clean_name:
+        raise ValidationError("نام ایستگاه نمی‌تواند خالی باشد.")
+    stations = db.list_workstations(conn)
+    if not any(w["workstation_id"] == workstation_id for w in stations):
+        raise ValidationError("ایستگاه انتخاب‌شده وجود ندارد.")
+    # The station itself is skipped, so saving its own name again is not a duplicate.
+    key = _normalize_name(clean_name)
+    if any(
+        w["workstation_id"] != workstation_id and _normalize_name(w["name"]) == key
+        for w in stations
+    ):
+        raise ValidationError("ایستگاهی با این نام قبلاً ثبت شده است.")
+    with conn:
+        db.update_workstation(conn, workstation_id, clean_name)
+
+
 def create_operator(conn: sqlite3.Connection, first_name: str, last_name: str) -> int:
     """Create an operator and return its id; reject empty or duplicate full names."""
     clean_first = _clean_text(first_name)
@@ -257,7 +278,9 @@ def _path_key(path: str) -> str:
     return PureWindowsPath(path).as_posix().casefold()
 
 
-def create_part(conn: sqlite3.Connection, code: str, name: str, drawing_pdf_path: str) -> int:
+def create_part(
+    conn: sqlite3.Connection, code: str, name: str, drawing_pdf_path: str
+) -> int:
     """Create a part and return its id; reject bad fields, a duplicate code or file."""
     clean_code = _clean_text(code)
     clean_name = _clean_text(name)
@@ -372,6 +395,7 @@ def create_opc_plan(conn: sqlite3.Connection, part_id: int, steps: list[dict]) -
                 step["step_no"],
                 _clean_text(step["description"]),
             )
+
 
 def list_parts(conn: sqlite3.Connection) -> list[Part]:
     """Parts for the order form."""
