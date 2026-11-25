@@ -265,6 +265,29 @@ def create_operator(conn: sqlite3.Connection, first_name: str, last_name: str) -
         return db.insert_operator(conn, clean_first, clean_last)
 
 
+def update_operator(conn: sqlite3.Connection, operator_id: int, first_name: str, last_name: str) -> None:
+    """Rename an operator; reject an unknown id, empty names or a duplicate full name."""
+    clean_first = _clean_text(first_name)
+    clean_last = _clean_text(last_name)
+    if not clean_first:
+        raise ValidationError("نام اپراتور نمی‌تواند خالی باشد.")
+    if not clean_last:
+        raise ValidationError("نام خانوادگی اپراتور نمی‌تواند خالی باشد.")
+    operators = db.list_operators(conn)
+    if not any(op["operator_id"] == operator_id for op in operators):
+        raise ValidationError("اپراتور انتخاب‌شده وجود ندارد.")
+    # The operator itself is skipped, so saving its own name again is not a duplicate.
+    key = (_normalize_name(clean_first), _normalize_name(clean_last))
+    if any(
+        op["operator_id"] != operator_id
+        and (_normalize_name(op["first_name"]), _normalize_name(op["last_name"])) == key
+        for op in operators
+    ):
+        raise ValidationError("اپراتوری با این نام و نام خانوادگی قبلاً ثبت شده است.")
+    with conn:
+        db.update_operator(conn, operator_id, clean_first, clean_last)
+
+
 def _is_safe_relative_path(path: str) -> bool:
     """True for a path inside drawings/: not absolute or rooted, no '..' part."""
     # Check both styles: the app runs on Windows but a path may be typed with "/".

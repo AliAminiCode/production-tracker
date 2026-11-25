@@ -49,6 +49,15 @@ def insert_operator(conn: sqlite3.Connection, first_name: str, last_name: str) -
     return cursor.lastrowid
 
 
+def update_operator(conn: sqlite3.Connection, operator_id: int, first_name: str, last_name: str) -> int:
+    """Change an operator's names; return rows changed (0 if the id is unknown)."""
+    cursor = conn.execute(
+        "UPDATE operators SET first_name = ?, last_name = ? WHERE operator_id = ?",
+        (first_name, last_name, operator_id),
+    )
+    return cursor.rowcount
+
+
 def insert_part(
     conn: sqlite3.Connection, code: str, name: str, drawing_pdf_path: str
 ) -> int:
