@@ -1,9 +1,9 @@
 """Business logic and transactions. All SQL lives in db.py."""
 
 import sqlite3
-from typing import TypedDict
 from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import TypedDict
 
 from production_tracker import db
 
@@ -257,9 +257,7 @@ def _path_key(path: str) -> str:
     return PureWindowsPath(path).as_posix().casefold()
 
 
-def create_part(
-    conn: sqlite3.Connection, code: str, name: str, drawing_pdf_path: str
-) -> int:
+def create_part(conn: sqlite3.Connection, code: str, name: str, drawing_pdf_path: str) -> int:
     """Create a part and return its id; reject bad fields, a duplicate code or file."""
     clean_code = _clean_text(code)
     clean_name = _clean_text(name)
@@ -286,6 +284,94 @@ def create_part(
     with conn:
         return db.insert_part(conn, clean_code, clean_name, clean_path)
 
+
+def _validate_opc_tree(steps: list[dict]) -> None:
+    """Check the shape of a new process plan; raise a Persian ValidationError."""
+    if not steps:
+        raise ValidationError("روند تولید باید حداقل یک مرحله داشته باشد.")
+    step_nos: set[int] = set()
+    for step in steps:
+        step_no = step.get("step_no")
+        if type(step_no) is not int or step_no <= 0:
+            raise ValidationError("شماره‌ی مرحله باید یک عدد صحیح مثبت باشد.")
+        if step_no in step_nos:
+            raise ValidationError(f"شماره‌ی مرحله‌ی {_fa_number(step_no)} تکراری است.")
+        step_nos.add(step_no)
+        if not _clean_text(step.get("description")):
+            raise ValidationError(
+                f"شرح مرحله‌ی {_fa_number(step_no)} نمی‌تواند خالی باشد."
+            )
+
+    roots = [step["step_no"] for step in steps if step.get("parent_step_no") is None]
+    if len(roots) != 1:
+        raise ValidationError(
+            "روند تولید باید دقیقاً یک مرحله‌ی ریشه (بدون مرحله‌ی قبلی) داشته باشد."
+        )
+
+    children: dict[int, list[int]] = {}
+    for step in steps:
+        parent_no = step.get("parent_step_no")
+        if parent_no is None:
+            continue
+        if parent_no not in step_nos:
+            raise ValidationError(
+                f"مرحله‌ی قبلیِ مرحله‌ی {_fa_number(step['step_no'])} وجود ندارد."
+            )
+        children.setdefault(parent_no, []).append(step["step_no"])
+
+    # With one root and existing parents, a step the walk cannot reach sits in a cycle.
+    reached: set[int] = set()
+    stack = [roots[0]]
+    while stack:
+        step_no = stack.pop()
+        reached.add(step_no)
+        stack.extend(children.get(step_no, []))
+    if len(reached) != len(steps):
+        raise ValidationError("مرحله‌ها یک درخت نمی‌سازند (حلقه در روند وجود دارد).")
+
+
+def _parents_first(steps: list[dict]) -> list[dict]:
+    """Order validated steps so every parent comes before its children."""
+    children: dict[int | None, list[dict]] = {}
+    for step in steps:
+        children.setdefault(step.get("parent_step_no"), []).append(step)
+    ordered = sorted(children[None], key=lambda row: row["step_no"])
+    position = 0
+    while position < len(ordered):
+        kids = children.get(ordered[position]["step_no"], [])
+        ordered.extend(sorted(kids, key=lambda row: row["step_no"]))
+        position += 1
+    return ordered
+
+
+def create_opc_plan(conn: sqlite3.Connection, part_id: int, steps: list[dict]) -> None:
+    """Save the whole process plan of a part at once; only for a part without one."""
+    _validate_opc_tree(steps)
+    if db.get_part(conn, part_id) is None:
+        raise ValidationError("قطعه‌ی انتخاب‌شده وجود ندارد.")
+    if db.get_opc_steps(conn, part_id):
+        raise ValidationError("برای این قطعه قبلاً روند تولید ثبت شده است.")
+    known_stations = {ws["workstation_id"] for ws in db.list_workstations(conn)}
+    for step in steps:
+        if step.get("workstation_id") not in known_stations:
+            raise ValidationError(
+                f"ایستگاه مرحله‌ی {_fa_number(step['step_no'])} وجود ندارد."
+            )
+
+    # One transaction: a parent is inserted first so its id is known for the children.
+    # If any insert fails, no step of the plan is saved.
+    with conn:
+        step_ids: dict[int, int] = {}
+        for step in _parents_first(steps):
+            parent_no = step.get("parent_step_no")
+            step_ids[step["step_no"]] = db.insert_opc_step(
+                conn,
+                part_id,
+                step["workstation_id"],
+                None if parent_no is None else step_ids[parent_no],
+                step["step_no"],
+                _clean_text(step["description"]),
+            )
 
 def list_parts(conn: sqlite3.Connection) -> list[Part]:
     """Parts for the order form."""
