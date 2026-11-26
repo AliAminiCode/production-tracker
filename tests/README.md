@@ -25,7 +25,7 @@ The suite is not a classic test pyramid. Business rules and SQL are tightly coup
 | **Seed** | Sample data and sample orders built through `services` | `test_seed.py` |
 | **Tree layout** | The pure layout function, plus its use on real trace rows | `test_tree_layout.py` |
 | **Tree rendering** | `build_tree_view` builds a Flet control from real trace rows | `test_tree_view.py` |
-| **UI helpers** | Digit conversion, typed-input parsing and Jalali time display of `ui.widgets`, without a Flet page | `test_widgets.py` |
+| **UI helpers** | Digit conversion, typed-input parsing, list search and Jalali time display of `ui.widgets`, without a Flet page | `test_widgets.py` |
 | **UI pages** | Not covered here | — |
 
 Most of these are light integration tests: several real layers working together. The pure unit tests are in `test_tree_layout.py`, `test_widgets.py` and the first half of `test_opc_plan.py` (the tree shape check, no Flet page and no SQL); only the last test of `test_tree_layout.py` feeds real trace rows from `services` to the layout.
@@ -329,6 +329,10 @@ Tests the plain helpers of `ui.widgets`; no Flet page and no database are needed
 | `test_arabic_indic_digits_are_read_as_latin` | Arabic-Indic digits are read as Latin digits. |
 | `test_parse_count_reads_persian_and_latin_digits` | A typed count works in both digit sets; bad text gives `None`. |
 | `test_parse_time_reads_persian_digits_and_adds_seconds` | A typed time becomes `YYYY-MM-DD HH:MM:SS`; bad text gives `None`. |
+| `test_normalize_search_text_unifies_letters_case_and_spaces` | Arabic `ك`/`ي` become Persian `ک`/`ی`, text is lower-cased and extra spaces collapse. |
+| `test_search_finds_a_persian_name_from_arabic_typing` | A query typed with Arabic letters finds the Persian name. |
+| `test_empty_query_matches_everything` | An empty query, spaces only or `None` matches every name. |
+| `test_search_without_a_match_is_false` | A query that is not inside the name does not match. |
 | `test_fmt_datetime_shows_jalali_date_with_persian_digits` | A stored Gregorian time is shown as Jalali with Persian digits. |
 | `test_fmt_datetime_drops_the_seconds` | The display shows `HH:MM` without seconds. |
 | `test_fmt_datetime_shows_a_dash_for_a_missing_time` | A missing time is shown as a dash. |

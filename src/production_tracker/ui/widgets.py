@@ -24,6 +24,7 @@ TIME_INPUT_FORMAT_SHORT = "%Y-%m-%d %H:%M"
 _TO_PERSIAN = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 # Persian and Arabic-Indic digits both map back to Latin digits for parsing
 _TO_LATIN = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+_ARABIC_TO_PERSIAN = str.maketrans("يك", "یک")
 
 # Unicode bidi controls: RLM marks the line as right-to-left; LRI...PDI wraps an
 # English fragment (like a part code) so it stays one block inside Persian text.
@@ -89,6 +90,17 @@ def to_jalali_text(value: str) -> str:
 def fmt_datetime(value: str | None) -> str:
     """Show a stored time as Jalali 'YYYY/MM/DD HH:MM' with Persian digits, or a dash."""
     return "—" if value is None else to_persian_digits(to_jalali_text(value))
+
+
+def normalize_search_text(value: str | None) -> str:
+    """Key for list search: Persian letters, lower case, single spaces."""
+    text_value = (value or "").translate(_ARABIC_TO_PERSIAN).casefold()
+    return " ".join(text_value.split())
+
+
+def matches_search(query: str | None, value: str) -> bool:
+    """True when the typed query is inside the value; an empty query matches all."""
+    return normalize_search_text(query) in normalize_search_text(value)
 
 
 # ---------------------------------------------------------------- layout helpers

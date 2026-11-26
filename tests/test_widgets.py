@@ -3,8 +3,9 @@
 Sections:
 1. Digits: Persian and Latin digits, in both directions.
 2. Typed input: reading what the user types (parse_count, parse_time).
-3. Time display: a stored Gregorian time shown as Jalali text (fmt_datetime).
-4. Time round trip: the shown Jalali time converts back to the stored time.
+3. List search: matching a typed query against a name (matches_search).
+4. Time display: a stored Gregorian time shown as Jalali text (fmt_datetime).
+5. Time round trip: the shown Jalali time converts back to the stored time.
 """
 
 from datetime import datetime
@@ -49,6 +50,28 @@ def test_parse_time_reads_persian_digits_and_adds_seconds():
     assert w.parse_time("not a time") is None
 
 
+# ---------------------------------------------------------------- list search
+
+
+def test_normalize_search_text_unifies_letters_case_and_spaces():
+    # Arabic ك and ي become Persian ک and ی; extra spaces collapse
+    assert w.normalize_search_text("  CNC   كاري ") == "cnc کاری"
+
+
+def test_search_finds_a_persian_name_from_arabic_typing():
+    assert w.matches_search("كار", "رنگ‌کاری")
+
+
+def test_empty_query_matches_everything():
+    assert w.matches_search("", "برش")
+    assert w.matches_search("   ", "برش")
+    assert w.matches_search(None, "برش")
+
+
+def test_search_without_a_match_is_false():
+    assert not w.matches_search("xyz", "برش")
+
+
 # ---------------------------------------------------------------- time display
 
 
@@ -65,7 +88,7 @@ def test_fmt_datetime_shows_a_dash_for_a_missing_time():
     assert w.fmt_datetime(None) == "—"
 
 
-# ----------------------------------------------------------------  time round trip
+# ---------------------------------------------------------------- time round trip
 
 
 @pytest.mark.parametrize(

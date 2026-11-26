@@ -25,7 +25,7 @@ uv run pytest --collect-only -q             # list tests without running them
 | **Seed** | داده‌ی نمونه و سفارش‌های نمونه که از طریق `services` ساخته می‌شوند | `test_seed.py` |
 | **چیدمان درخت** | تابع خالص چیدمان، به‌علاوه‌ی استفاده‌ی آن روی ردیف‌های واقعی trace | `test_tree_layout.py` |
 | **رندر درخت** | `build_tree_view` از ردیف‌های واقعی trace یک کنترل Flet می‌سازد | `test_tree_view.py` |
-| **کمک‌های UI** | تبدیل ارقام، خواندن ورودی تایپ‌شده و نمایش شمسی زمان در `ui.widgets`، بدون صفحه‌ی Flet | `test_widgets.py` |
+| **کمک‌های UI** | تبدیل ارقام، خواندن ورودی تایپ‌شده، جستجوی فهرست و نمایش شمسی زمان در `ui.widgets`، بدون صفحه‌ی Flet | `test_widgets.py` |
 | **صفحه‌های UI** | اینجا پوشش داده نشده‌اند | — |
 
 بیشتر این‌ها تست‌های یکپارچگی سبک‌اند: چند لایه‌ی واقعی که با هم کار می‌کنند. تست‌های واحد خالص در `test_tree_layout.py`، `test_widgets.py` و نیمه‌ی اول `test_opc_plan.py` هستند (بررسی شکل درخت؛ بدون صفحه‌ی Flet و بدون SQL)؛ فقط آخرین تست `test_tree_layout.py` ردیف‌های واقعی trace را که از `services` می‌آیند به چیدمان می‌دهد.
@@ -329,6 +329,10 @@ helperهای کوچکی مثل `_part_id`، `_new_order`، `_order_step_id`، `_
 | `test_arabic_indic_digits_are_read_as_latin` | ارقام عربی-هندی به ارقام لاتین خوانده می‌شوند. |
 | `test_parse_count_reads_persian_and_latin_digits` | تعداد تایپ‌شده با هر دو نوع رقم خوانده می‌شود؛ متن نامعتبر `None` می‌دهد. |
 | `test_parse_time_reads_persian_digits_and_adds_seconds` | زمان تایپ‌شده به `YYYY-MM-DD HH:MM:SS` تبدیل می‌شود؛ متن نامعتبر `None` می‌دهد. |
+| `test_normalize_search_text_unifies_letters_case_and_spaces` | `ك`/`ي` عربی به `ک`/`ی` فارسی تبدیل می‌شوند، حروف کوچک می‌شوند و فاصله‌های اضافه یکی می‌شوند. |
+| `test_search_finds_a_persian_name_from_arabic_typing` | تایپ با حروف عربی، نام فارسی را پیدا می‌کند. |
+| `test_empty_query_matches_everything` | عبارت خالی، فقط فاصله یا `None` همه‌ی نام‌ها را نشان می‌دهد. |
+| `test_search_without_a_match_is_false` | عبارتی که داخل نام نیست، تطابق نمی‌دهد. |
 | `test_fmt_datetime_shows_jalali_date_with_persian_digits` | زمان میلادی ذخیره‌شده به‌صورت شمسی با ارقام فارسی نمایش داده می‌شود. |
 | `test_fmt_datetime_drops_the_seconds` | نمایش فقط `HH:MM` است و ثانیه ندارد. |
 | `test_fmt_datetime_shows_a_dash_for_a_missing_time` | زمان خالی با خط تیره نمایش داده می‌شود. |
