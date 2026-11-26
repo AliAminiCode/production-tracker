@@ -20,13 +20,25 @@ from production_tracker.ui import widgets as w
 from production_tracker.ui.operator_page import build_operator_page
 from production_tracker.ui.orders_page import build_orders_page
 from production_tracker.ui.reports_page import build_reports_page
+from production_tracker.ui.workstations_page import build_workstations_page
 
-# (key, label, icon glyph, page builder)
-NAV_ITEMS = [
-    ("operator", "اپراتور", "◉", build_operator_page),
-    ("order", "ثبت سفارش", "＋", build_orders_page),
-    ("reports", "گزارش‌ها", "▤", build_reports_page),
+# (group label, [(key, label, icon glyph, page builder), ...])
+NAV_GROUPS = [
+    (
+        "جریان تولید",
+        [
+            ("operator", "اپراتور", "◉", build_operator_page),
+            ("order", "ثبت سفارش", "＋", build_orders_page),
+            ("reports", "گزارش‌ها", "▤", build_reports_page),
+        ],
+    ),
+    (
+        "تعاریف پایه",
+        [("workstations", "ایستگاه‌ها", "⚙", build_workstations_page)],
+    ),
 ]
+# Flat list, so show() can find a page builder by its key
+NAV_ITEMS = [item for _group, items in NAV_GROUPS for item in items]
 
 
 def _build_brand() -> ft.Control:
@@ -86,25 +98,32 @@ def main(page: ft.Page, conn: sqlite3.Connection) -> None:
         page.update()
         trace.ok("APP.NAV", f"opened page '{key}'")
 
-    nav_controls = []
-    for key, label, glyph, _builder in NAV_ITEMS:
-        glyph_text = w.text(glyph, theme.FS_PANEL_TITLE, color=theme.COLOR_SIDEBAR_TEXT)
-        label_text = w.text(label, theme.FS_BODY, True, theme.COLOR_SIDEBAR_TEXT)
-        box = ft.Container(
-            content=w.rrow([glyph_text, label_text], spacing=10),
-            padding=ft.Padding(left=14, top=12, right=14, bottom=12),
-            border_radius=theme.FIELD_RADIUS,
-            on_click=w.guard(page, lambda e, k=key: show(k)),
+    nav_controls: list[ft.Control] = []
+    for group_index, (group_label, items) in enumerate(NAV_GROUPS):
+        if group_index > 0:
+            nav_controls.append(ft.Divider(height=24, color=theme.COLOR_HOVER_LINE))
+        nav_controls.append(
+            w.text(group_label, theme.FS_SMALL, True, theme.COLOR_SIDEBAR_TEXT)
         )
-        nav_boxes[key] = (box, glyph_text, label_text)
-        nav_controls.append(box)
+        for key, label, glyph, _builder in items:
+            glyph_text = w.text(
+                glyph, theme.FS_PANEL_TITLE, color=theme.COLOR_SIDEBAR_TEXT
+            )
+            label_text = w.text(label, theme.FS_BODY, True, theme.COLOR_SIDEBAR_TEXT)
+            box = ft.Container(
+                content=w.rrow([glyph_text, label_text], spacing=10),
+                padding=ft.Padding(left=14, top=12, right=14, bottom=12),
+                border_radius=theme.FIELD_RADIUS,
+                on_click=w.guard(page, lambda e, k=key: show(k)),
+            )
+            nav_boxes[key] = (box, glyph_text, label_text)
+            nav_controls.append(box)
 
     sidebar = ft.Container(
         content=ft.Column(
             [
                 _build_brand(),
                 ft.Divider(height=24, color=theme.COLOR_HOVER_LINE),
-                w.text("صفحه‌ها", theme.FS_SMALL, True, theme.COLOR_SIDEBAR_TEXT),
                 *nav_controls,
             ],
             spacing=6,
