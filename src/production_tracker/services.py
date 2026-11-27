@@ -303,10 +303,10 @@ def _path_key(path: str) -> str:
     return PureWindowsPath(path).as_posix().casefold()
 
 
-def create_part(
+def _check_new_part(
     conn: sqlite3.Connection, code: str, name: str, drawing_pdf_path: str
-) -> int:
-    """Create a part and return its id; reject bad fields, a duplicate code or file."""
+) -> tuple[str, str, str]:
+    """Clean and check the fields of a new part; return (code, name, path)."""
     clean_code = _clean_text(code)
     clean_name = _clean_text(name)
     clean_path = _clean_text(drawing_pdf_path)
@@ -329,6 +329,16 @@ def create_part(
     path_key = _path_key(clean_path)
     if any(_path_key(part["drawing_pdf_path"]) == path_key for part in parts):
         raise ValidationError("این فایل نقشه قبلاً برای قطعه‌ی دیگری ثبت شده است.")
+    return clean_code, clean_name, clean_path
+
+
+def create_part(
+    conn: sqlite3.Connection, code: str, name: str, drawing_pdf_path: str
+) -> int:
+    """Create a part and return its id; reject bad fields, a duplicate code or file."""
+    clean_code, clean_name, clean_path = _check_new_part(
+        conn, code, name, drawing_pdf_path
+    )
     with conn:
         return db.insert_part(conn, clean_code, clean_name, clean_path)
 
@@ -424,13 +434,8 @@ def _parents_first(steps: list[dict]) -> list[dict]:
     return ordered
 
 
-def create_opc_plan(conn: sqlite3.Connection, part_id: int, steps: list[dict]) -> None:
-    """Save the whole process plan of a part at once; only for a part without one."""
-    _validate_opc_tree(steps)
-    if db.get_part(conn, part_id) is None:
-        raise ValidationError("قطعه‌ی انتخاب‌شده وجود ندارد.")
-    if db.get_opc_steps(conn, part_id):
-        raise ValidationError("برای این قطعه قبلاً روند تولید ثبت شده است.")
+def _check_plan_stations(conn: sqlite3.Connection, steps: list[dict]) -> None:
+    """Raise a Persian ValidationError if a step names an unknown workstation."""
     known_stations = {ws["workstation_id"] for ws in db.list_workstations(conn)}
     for step in steps:
         if step.get("workstation_id") not in known_stations:
@@ -438,20 +443,58 @@ def create_opc_plan(conn: sqlite3.Connection, part_id: int, steps: list[dict]) -
                 f"ایستگاه مرحله‌ی {_fa_number(step['step_no'])} وجود ندارد."
             )
 
-    # One transaction: a parent is inserted first so its id is known for the children.
-    # If any insert fails, no step of the plan is saved.
+
+def _insert_plan_steps(
+    conn: sqlite3.Connection, part_id: int, steps: list[dict]
+) -> None:
+    """Write the steps of a checked plan. The caller owns the transaction."""
+    # A parent is inserted first so its id is known for the children.
+    step_ids: dict[int, int] = {}
+    for step in _parents_first(steps):
+        parent_no = step.get("parent_step_no")
+        step_ids[step["step_no"]] = db.insert_opc_step(
+            conn,
+            part_id,
+            step["workstation_id"],
+            None if parent_no is None else step_ids[parent_no],
+            step["step_no"],
+            _clean_text(step["description"]),
+        )
+
+
+def create_opc_plan(conn: sqlite3.Connection, part_id: int, steps: list[dict]) -> None:
+    """Save the whole process plan of a part at once; only for a part without one."""
+    _validate_opc_tree(steps)
+    if db.get_part(conn, part_id) is None:
+        raise ValidationError("قطعه‌ی انتخاب‌شده وجود ندارد.")
+    if db.get_opc_steps(conn, part_id):
+        raise ValidationError("برای این قطعه قبلاً روند تولید ثبت شده است.")
+    _check_plan_stations(conn, steps)
+
+    # One transaction: if any insert fails, no step of the plan is saved.
     with conn:
-        step_ids: dict[int, int] = {}
-        for step in _parents_first(steps):
-            parent_no = step.get("parent_step_no")
-            step_ids[step["step_no"]] = db.insert_opc_step(
-                conn,
-                part_id,
-                step["workstation_id"],
-                None if parent_no is None else step_ids[parent_no],
-                step["step_no"],
-                _clean_text(step["description"]),
-            )
+        _insert_plan_steps(conn, part_id, steps)
+
+
+def create_part_with_plan(
+    conn: sqlite3.Connection,
+    code: str,
+    name: str,
+    drawing_pdf_path: str,
+    steps: list[dict],
+) -> int:
+    """Create a part and its whole process plan in one transaction; return the part id."""
+    clean_code, clean_name, clean_path = _check_new_part(
+        conn, code, name, drawing_pdf_path
+    )
+    _validate_opc_tree(steps)
+    _check_plan_stations(conn, steps)
+
+    # One transaction: if the plan fails to save, the part is not saved either.
+    with conn:
+        part_id = db.insert_part(conn, clean_code, clean_name, clean_path)
+        _insert_plan_steps(conn, part_id, steps)
+    return part_id
 
 
 def list_parts(conn: sqlite3.Connection) -> list[Part]:

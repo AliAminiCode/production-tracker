@@ -3,6 +3,7 @@
 Sections:
 1. Tree shape: the pure check _validate_opc_tree, no database needed.
 2. create_opc_plan: saving a whole plan in one transaction.
+3. create_part_with_plan: saving a new part and its plan in one transaction.
 """
 
 import pytest
@@ -37,6 +38,13 @@ def _new_part(conn):
 
 def _saved_steps(conn, part_id):
     return {row["step_no"]: row for row in db.get_opc_steps(conn, part_id)}
+
+
+def _snapshot(conn):
+    """What a rejected call must leave untouched: the part codes and all plan steps."""
+    codes = [part["code"] for part in db.list_parts(conn)]
+    step_count = conn.execute("SELECT COUNT(*) FROM opc_steps").fetchone()[0]
+    return codes, step_count
 
 
 # ---------------------------------------------------------------- tree shape
@@ -243,3 +251,138 @@ def test_failure_midway_leaves_no_partial_plan(seeded, monkeypatch):
         services.create_opc_plan(seeded, part_id, _chain())
 
     assert db.get_opc_steps(seeded, part_id) == []
+
+
+# ---------------------------------------------------------------- create_part_with_plan
+
+
+def test_part_and_plan_are_saved_with_stripped_values(seeded):
+    part_id = services.create_part_with_plan(
+        seeded, "  P-003 ", " دسته ", " handle.pdf ", _tree()
+    )
+
+    row = seeded.execute("SELECT * FROM parts WHERE part_id = ?", (part_id,)).fetchone()
+    assert (row["code"], row["name"], row["drawing_pdf_path"]) == (
+        "P-003",
+        "دسته",
+        "handle.pdf",
+    )
+
+
+def test_part_with_plan_links_steps_to_their_parents(seeded):
+    part_id = services.create_part_with_plan(
+        seeded, "P-003", "دسته", "handle.pdf", _tree()
+    )
+
+    saved = _saved_steps(seeded, part_id)
+    assert len(saved) == 4
+    assert saved[1]["parent_step_id"] is None
+    assert saved[2]["parent_step_id"] == saved[1]["step_id"]
+    assert saved[3]["parent_step_id"] == saved[2]["step_id"]
+    assert saved[4]["parent_step_id"] == saved[2]["step_id"]
+
+
+def test_part_with_a_root_only_plan_is_accepted(seeded):
+    part_id = services.create_part_with_plan(
+        seeded, "P-003", "دسته", "handle.pdf", [_step(1, None)]
+    )
+
+    assert len(db.get_opc_steps(seeded, part_id)) == 1
+
+
+def test_part_created_with_a_plan_can_be_ordered(seeded):
+    part_id = services.create_part_with_plan(
+        seeded, "P-003", "دسته", "handle.pdf", _tree()
+    )
+
+    order_id = services.create_order(seeded, part_id, 5)
+
+    statuses = [row["status"] for row in services.get_order_trace(seeded, order_id)]
+    assert statuses[0] == db.STATUS_ACTIVE
+    assert statuses[1:] == [db.STATUS_LOCKED] * 3
+
+
+@pytest.mark.parametrize(
+    ("code", "name", "path"),
+    [
+        ("", "دسته", "handle.pdf"),
+        ("P-003", "   ", "handle.pdf"),
+        ("P-003", "دسته", None),
+        ("P-003", "دسته", "../handle.pdf"),
+    ],
+)
+def test_bad_part_field_is_rejected_and_nothing_is_saved(seeded, code, name, path):
+    before = _snapshot(seeded)
+
+    with pytest.raises(services.ValidationError):
+        services.create_part_with_plan(seeded, code, name, path, _tree())
+
+    assert _snapshot(seeded) == before
+
+
+def test_duplicate_part_code_is_rejected_and_nothing_is_saved(seeded):
+    before = _snapshot(seeded)
+
+    with pytest.raises(services.ValidationError):
+        services.create_part_with_plan(seeded, "P-001", "دسته", "handle.pdf", _tree())
+
+    assert _snapshot(seeded) == before
+
+
+@pytest.mark.parametrize("path", ["body_polisher.pdf", "BODY_Polisher.PDF"])
+def test_drawing_used_by_another_part_is_rejected_and_nothing_is_saved(seeded, path):
+    before = _snapshot(seeded)
+
+    with pytest.raises(services.ValidationError):
+        services.create_part_with_plan(seeded, "P-003", "دسته", path, _tree())
+
+    assert _snapshot(seeded) == before
+
+
+def test_empty_plan_is_rejected_and_the_part_is_not_saved(seeded):
+    before = _snapshot(seeded)
+
+    with pytest.raises(services.ValidationError):
+        services.create_part_with_plan(seeded, "P-003", "دسته", "handle.pdf", [])
+
+    assert _snapshot(seeded) == before
+
+
+def test_broken_tree_is_rejected_and_the_part_is_not_saved(seeded):
+    before = _snapshot(seeded)
+    two_roots = [_step(1, None), _step(2, None)]
+
+    with pytest.raises(services.ValidationError):
+        services.create_part_with_plan(seeded, "P-003", "دسته", "handle.pdf", two_roots)
+
+    assert _snapshot(seeded) == before
+
+
+def test_unknown_workstation_is_rejected_and_the_part_is_not_saved(seeded):
+    before = _snapshot(seeded)
+    steps = _chain()
+    steps[2]["workstation_id"] = 999
+
+    with pytest.raises(services.ValidationError):
+        services.create_part_with_plan(seeded, "P-003", "دسته", "handle.pdf", steps)
+
+    assert _snapshot(seeded) == before
+
+
+def test_failure_midway_leaves_no_part_and_no_steps(seeded, monkeypatch):
+    original = db.insert_opc_step
+    calls = {"count": 0}
+
+    def failing_insert(*args, **kwargs):
+        calls["count"] += 1
+        if calls["count"] == 3:
+            raise RuntimeError("simulated failure")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(db, "insert_opc_step", failing_insert)
+    before = _snapshot(seeded)
+
+    with pytest.raises(RuntimeError):
+        services.create_part_with_plan(seeded, "P-003", "دسته", "handle.pdf", _chain())
+
+    assert _snapshot(seeded) == before
