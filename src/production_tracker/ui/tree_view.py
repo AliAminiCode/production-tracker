@@ -55,16 +55,21 @@ def build_tree_view(
     h_gap: float = 32,
     v_gap: float = 64,
     on_step_click: Callable[[int], None] | None = None,
+    show_status: bool = True,
 ) -> ft.Control:
     """Build a two-layer tree: connector canvas below, step cards above.
 
     The fonts in ``theme.FONT_FILES`` must be registered on the page before the tree
     is shown.
 
+    With ``show_status=False`` the cards show only the step number, workstation and
+    description, and the rows need no ``status`` key (a plan without an order).
+
     The control is exactly as large as the tree and has no scrolling, so place it where
     the page has room for its full size.
     """
-    _validate_statuses(steps)
+    if show_status:
+        _validate_statuses(steps)
     positions, width, height = compute_layout(
         steps, node_width, node_height, h_gap, v_gap
     )
@@ -84,6 +89,7 @@ def build_tree_view(
             node_width,
             node_height,
             on_step_click,
+            show_status,
         )
         for step in steps
     ]
@@ -169,11 +175,13 @@ def _build_card(
     node_width: float,
     node_height: float,
     on_step_click: Callable[[int], None] | None,
+    show_status: bool,
 ) -> ft.Container:
-    """Build one absolutely positioned step card with its right-edge status accent."""
+    """Build one absolutely positioned step card; the status accent is optional."""
     # Must equal the offset used in _build_connectors, or the lines miss the cards.
     padding = CANVAS_PADDING
-    accent = STATUS_COLORS[step["status"]]
+    # None means "no status": no badge, no accent bar and no recorded values
+    accent = STATUS_COLORS[step["status"]] if show_status else None
     rows: list[ft.Control] = [
         _card_header(step, accent),
         _text(
@@ -189,7 +197,7 @@ def _build_card(
             max_lines=2,
         ),
     ]
-    if step["status"] == "done":
+    if show_status and step["status"] == "done":
         details = [
             line
             for line in (_operator_line(step), _quantity_line(step))
@@ -198,6 +206,21 @@ def _build_card(
         if details:
             rows.append(ft.Container(height=1, bgcolor=DIVIDER_COLOR))
             rows.extend(details)
+
+    row_controls: list[ft.Control] = [
+        ft.Container(
+            content=ft.Column(
+                controls=rows,
+                spacing=CARD_ROW_SPACING,
+                tight=True,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            ),
+            padding=CARD_PADDING,
+            expand=True,
+        )
+    ]
+    if accent is not None:
+        row_controls.append(ft.Container(width=ACCENT_WIDTH, bgcolor=accent))
 
     x, y = position
     return ft.Container(
@@ -217,27 +240,15 @@ def _build_card(
         clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
         on_click=_click_handler(step["step_no"], on_step_click),
         content=ft.Row(
-            controls=[
-                ft.Container(
-                    content=ft.Column(
-                        controls=rows,
-                        spacing=CARD_ROW_SPACING,
-                        tight=True,
-                        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                    ),
-                    padding=CARD_PADDING,
-                    expand=True,
-                ),
-                ft.Container(width=ACCENT_WIDTH, bgcolor=accent),
-            ],
+            controls=row_controls,
             spacing=0,
             vertical_alignment=ft.CrossAxisAlignment.STRETCH,
         ),
     )
 
 
-def _card_header(step: Step, accent: str) -> ft.Row:
-    """Build the step chip (right) and the status pill badge (left)."""
+def _card_header(step: Step, accent: str | None) -> ft.Row:
+    """Build the step chip (right) and, when accent is set, the status badge (left)."""
     chip = ft.Container(
         padding=ft.Padding.symmetric(horizontal=8, vertical=3),
         bgcolor=CHIP_BGCOLOR,
@@ -249,6 +260,12 @@ def _card_header(step: Step, accent: str) -> ft.Row:
             weight=ft.FontWeight.BOLD,
         ),
     )
+    if accent is None:
+        return ft.Row(
+            controls=[chip],
+            alignment=ft.MainAxisAlignment.END,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        )
     dot = ft.Container(width=5, height=5, bgcolor=ft.Colors.WHITE, border_radius=3)
     badge = ft.Container(
         padding=ft.Padding.symmetric(horizontal=9, vertical=3),

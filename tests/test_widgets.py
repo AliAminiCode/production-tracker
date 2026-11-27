@@ -6,6 +6,7 @@ Sections:
 3. List search: matching a typed query against a name (matches_search).
 4. Time display: a stored Gregorian time shown as Jalali text (fmt_datetime).
 5. Time round trip: the shown Jalali time converts back to the stored time.
+6. Plan draft: converting saved plan steps and draft steps for the tree view.
 """
 
 from datetime import datetime
@@ -13,6 +14,7 @@ from datetime import datetime
 import jdatetime
 import pytest
 
+from production_tracker import db, services
 from production_tracker.ui import widgets as w
 
 # ---------------------------------------------------------------- digits
@@ -111,3 +113,58 @@ def test_displayed_jalali_time_converts_back_to_the_stored_time(stored):
     back = jdatetime.datetime(year, month, day, hour, minute).togregorian()
 
     assert back == datetime.strptime(stored, "%Y-%m-%d %H:%M:%S")
+
+
+# ---------------------------------------------------------------- plan draft
+
+
+def _plan_of(conn, code):
+    part_id = next(p["part_id"] for p in db.list_parts(conn) if p["code"] == code)
+    return services.list_opc_steps(conn, part_id)
+
+
+def test_plan_to_draft_names_parents_by_step_number(seeded):
+    draft = w.plan_to_draft(_plan_of(seeded, "P-002"))
+
+    parents = {step["step_no"]: step["parent_step_no"] for step in draft}
+    assert parents == {1: None, 2: 1, 3: 2, 4: 2}
+
+
+def test_plan_to_draft_keeps_station_and_description(seeded):
+    saved = _plan_of(seeded, "P-001")
+
+    draft = w.plan_to_draft(saved)
+
+    assert [(s["workstation_id"], s["description"]) for s in draft] == [
+        (s["workstation_id"], s["description"]) for s in saved
+    ]
+
+
+def test_plan_to_draft_is_a_valid_plan_for_services(seeded):
+    services._validate_opc_tree(w.plan_to_draft(_plan_of(seeded, "P-002")))
+
+
+def test_draft_rows_carry_the_keys_the_tree_reads():
+    draft = [
+        {
+            "step_no": 1,
+            "workstation_id": 7,
+            "parent_step_no": None,
+            "description": "برش",
+        },
+        {
+            "step_no": 2,
+            "workstation_id": 8,
+            "parent_step_no": 1,
+            "description": "فرز",
+        },
+    ]
+
+    rows = w.draft_rows_for_tree(draft, {7: "برش", 8: "فرزکاری CNC"})
+
+    assert rows[1] == {
+        "step_no": 2,
+        "previous_step_no": 1,
+        "workstation_name": "فرزکاری CNC",
+        "description": "فرز",
+    }

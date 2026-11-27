@@ -103,6 +103,41 @@ def matches_search(query: str | None, value: str) -> bool:
     return normalize_search_text(query) in normalize_search_text(value)
 
 
+def plan_to_draft(opc_steps: list[dict]) -> list[dict]:
+    """Turn saved plan steps (services.list_opc_steps) into the draft shape.
+
+    The draft is the input of services.create_part_with_plan: parents are named by
+    step_no instead of by the internal step_id.
+    """
+    step_no_by_id = {step["step_id"]: step["step_no"] for step in opc_steps}
+    return [
+        {
+            "step_no": step["step_no"],
+            "workstation_id": step["workstation_id"],
+            "parent_step_no": (
+                None
+                if step["parent_step_id"] is None
+                else step_no_by_id[step["parent_step_id"]]
+            ),
+            "description": step["description"],
+        }
+        for step in opc_steps
+    ]
+
+
+def draft_rows_for_tree(draft: list[dict], station_names: dict[int, str]) -> list[dict]:
+    """Turn draft steps into the rows build_tree_view reads (no status needed)."""
+    return [
+        {
+            "step_no": step["step_no"],
+            "previous_step_no": step["parent_step_no"],
+            "workstation_name": station_names[step["workstation_id"]],
+            "description": step["description"],
+        }
+        for step in draft
+    ]
+
+
 # ---------------------------------------------------------------- layout helpers
 
 
