@@ -224,3 +224,97 @@ def test_update_name_to_another_parts_name_is_accepted(seeded):
     services.update_part(seeded, part_id, "P-001", "قاب چرخ نورد", "body_polisher.pdf")
 
     assert _codes(seeded).count("P-001") == 1
+
+
+# ---------------------------------------------------------------- drawing extension
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["drawing", "drawing.", ".pdf", "a.txt", "a.pdf.exe", "sub.pdf/drawing"],
+)
+def test_drawing_path_without_a_pdf_extension_is_rejected(conn, path):
+    with pytest.raises(services.ValidationError):
+        services.create_part(conn, "P-100", "دسته", path)
+
+    assert _codes(conn) == []
+
+
+@pytest.mark.parametrize("path", ["a.pdf", "A.PDF", "sub/my.drawing.pdf"])
+def test_pdf_extension_in_any_case_is_accepted(conn, path):
+    services.create_part(conn, "P-100", "دسته", path)
+
+    assert _codes(conn) == ["P-100"]
+
+
+@pytest.mark.parametrize("path", ["new", "new.txt", "new.pdf.exe"])
+def test_update_with_a_non_pdf_path_is_rejected(seeded, path):
+    part_id = _part_id(seeded, "P-001")
+
+    with pytest.raises(services.ValidationError):
+        services.update_part(seeded, part_id, "P-001", "نام", path)
+
+    row = seeded.execute(
+        "SELECT drawing_pdf_path FROM parts WHERE part_id = ?", (part_id,)
+    ).fetchone()
+    assert row["drawing_pdf_path"] == "body_polisher.pdf"
+
+
+def test_update_to_a_pdf_in_capital_letters_is_accepted(seeded):
+    part_id = _part_id(seeded, "P-001")
+
+    services.update_part(seeded, part_id, "P-001", "نام", "NEW.PDF")
+
+    row = seeded.execute(
+        "SELECT drawing_pdf_path FROM parts WHERE part_id = ?", (part_id,)
+    ).fetchone()
+    assert row["drawing_pdf_path"] == "NEW.PDF"
+
+
+def test_missing_and_wrong_extension_give_different_messages(conn):
+    with pytest.raises(services.ValidationError) as no_extension:
+        services.create_part(conn, "P-100", "دسته", "drawing")
+    with pytest.raises(services.ValidationError) as wrong_extension:
+        services.create_part(conn, "P-100", "دسته", "drawing.txt")
+
+    assert "پسوند داشته باشد" in str(no_extension.value)
+    assert ".txt" in str(wrong_extension.value)
+
+
+# ---------------------------------------------------------------- error messages
+
+
+def test_duplicate_code_error_names_the_part_that_uses_it(seeded):
+    with pytest.raises(services.ValidationError) as error:
+        services.create_part(seeded, "P-001", "نام دیگر", "other.pdf")
+
+    assert "بدنه‌ی ماشین پولیش" in str(error.value)
+
+
+def test_duplicate_drawing_error_names_the_part_and_its_code(seeded):
+    with pytest.raises(services.ValidationError) as error:
+        services.create_part(seeded, "P-003", "دسته", "BODY_Polisher.PDF")
+
+    message = str(error.value)
+    assert "body_polisher.pdf" in message
+    assert "P-001" in message
+
+
+def test_update_duplicate_code_error_names_the_other_part(seeded):
+    part_id = _part_id(seeded, "P-001")
+
+    with pytest.raises(services.ValidationError) as error:
+        services.update_part(seeded, part_id, "P-002", "نام", "new.pdf")
+
+    assert "قاب چرخ نورد" in str(error.value)
+
+
+def test_update_duplicate_drawing_error_names_the_other_part_and_its_code(seeded):
+    part_id = _part_id(seeded, "P-001")
+
+    with pytest.raises(services.ValidationError) as error:
+        services.update_part(seeded, part_id, "P-001", "نام", "WHEEL_Frame.PDF")
+
+    message = str(error.value)
+    assert "wheel_frame.pdf" in message
+    assert "P-002" in message

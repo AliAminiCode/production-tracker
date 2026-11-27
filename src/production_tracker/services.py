@@ -303,6 +303,39 @@ def _path_key(path: str) -> str:
     return PureWindowsPath(path).as_posix().casefold()
 
 
+def _check_drawing_path(path: str) -> None:
+    """Raise a Persian ValidationError unless path is a relative .pdf file path."""
+    if not _is_safe_relative_path(path):
+        raise ValidationError(
+            "مسیر فایل نقشه باید نسبت به پوشه‌ی نقشه‌ها باشد "
+            "(بدون مسیر کامل و بدون «..»)."
+        )
+    # Windows ignores the case of an extension, so ".PDF" is accepted too.
+    suffix = PureWindowsPath(path).suffix
+    if not suffix:
+        raise ValidationError("فایل نقشه باید پسوند داشته باشد (مثلاً drawing.pdf).")
+    if suffix.casefold() != ".pdf":
+        raise ValidationError(f"فایل نقشه باید PDF باشد؛ پسوند «{suffix}» مجاز نیست.")
+
+
+def _check_part_conflicts(others: list, code: str, path: str) -> None:
+    """Reject a code or drawing file used by another part, and name that part."""
+    # Only the code is UNIQUE in the schema; part names may repeat.
+    for part in others:
+        if part["code"] == code:
+            raise ValidationError(
+                f"کد «{code}» قبلاً برای قطعه‌ی «{part['name']}» ثبت شده است."
+            )
+    # One drawing file belongs to one part; compare like Windows does.
+    path_key = _path_key(path)
+    for part in others:
+        if _path_key(part["drawing_pdf_path"]) == path_key:
+            raise ValidationError(
+                f"فایل نقشه‌ی «{part['drawing_pdf_path']}» قبلاً برای قطعه‌ی "
+                f"«{part['name']}» (کد {part['code']}) ثبت شده است."
+            )
+
+
 def _check_new_part(
     conn: sqlite3.Connection, code: str, name: str, drawing_pdf_path: str
 ) -> tuple[str, str, str]:
@@ -316,19 +349,8 @@ def _check_new_part(
         raise ValidationError("نام قطعه نمی‌تواند خالی باشد.")
     if not clean_path:
         raise ValidationError("مسیر فایل نقشه نمی‌تواند خالی باشد.")
-    if not _is_safe_relative_path(clean_path):
-        raise ValidationError(
-            "مسیر فایل نقشه باید نسبت به پوشه‌ی نقشه‌ها باشد "
-            "(بدون مسیر کامل و بدون «..»)."
-        )
-    parts = db.list_parts(conn)
-    # Only the code is UNIQUE in the schema; part names may repeat.
-    if any(part["code"] == clean_code for part in parts):
-        raise ValidationError("قطعه‌ای با این کد قبلاً ثبت شده است.")
-    # One drawing file belongs to one part; compare like Windows does.
-    path_key = _path_key(clean_path)
-    if any(_path_key(part["drawing_pdf_path"]) == path_key for part in parts):
-        raise ValidationError("این فایل نقشه قبلاً برای قطعه‌ی دیگری ثبت شده است.")
+    _check_drawing_path(clean_path)
+    _check_part_conflicts(db.list_parts(conn), clean_code, clean_path)
     return clean_code, clean_name, clean_path
 
 
@@ -356,21 +378,13 @@ def update_part(
         raise ValidationError("نام قطعه نمی‌تواند خالی باشد.")
     if not clean_path:
         raise ValidationError("مسیر فایل نقشه نمی‌تواند خالی باشد.")
-    if not _is_safe_relative_path(clean_path):
-        raise ValidationError(
-            "مسیر فایل نقشه باید نسبت به پوشه‌ی نقشه‌ها باشد "
-            "(بدون مسیر کامل و بدون «..»)."
-        )
+    _check_drawing_path(clean_path)
     parts = db.list_parts(conn)
     if not any(part["part_id"] == part_id for part in parts):
         raise ValidationError("قطعه‌ی انتخاب‌شده وجود ندارد.")
     # The part itself is skipped, so saving its own code or file again is allowed.
     others = [part for part in parts if part["part_id"] != part_id]
-    if any(part["code"] == clean_code for part in others):
-        raise ValidationError("قطعه‌ای با این کد قبلاً ثبت شده است.")
-    path_key = _path_key(clean_path)
-    if any(_path_key(part["drawing_pdf_path"]) == path_key for part in others):
-        raise ValidationError("این فایل نقشه قبلاً برای قطعه‌ی دیگری ثبت شده است.")
+    _check_part_conflicts(others, clean_code, clean_path)
     with conn:
         db.update_part(conn, part_id, clean_code, clean_name, clean_path)
 
