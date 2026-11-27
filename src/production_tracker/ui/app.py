@@ -20,6 +20,7 @@ from production_tracker.ui import widgets as w
 from production_tracker.ui.operator_page import build_operator_page
 from production_tracker.ui.operators_page import build_operators_page
 from production_tracker.ui.orders_page import build_orders_page
+from production_tracker.ui.parts_page import build_parts_page
 from production_tracker.ui.reports_page import build_reports_page
 from production_tracker.ui.workstations_page import build_workstations_page
 
@@ -62,6 +63,12 @@ NAV_GROUPS = [
                 "اپراتورها",
                 ft.Icons.PEOPLE_OUTLINE,
                 build_operators_page,
+            ),
+            (
+                "parts",
+                "قطعات",
+                ft.Icons.INVENTORY_2_OUTLINED,
+                build_parts_page,
             ),
         ],
     ),
