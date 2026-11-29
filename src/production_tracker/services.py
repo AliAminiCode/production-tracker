@@ -1,5 +1,6 @@
 """Business logic and transactions. All SQL lives in db.py."""
 
+import shutil
 import sqlite3
 from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -303,6 +304,16 @@ def _path_key(path: str) -> str:
     return PureWindowsPath(path).as_posix().casefold()
 
 
+def _check_pdf_suffix(path: str) -> None:
+    """Raise a Persian ValidationError unless path ends in .pdf (any letter case)."""
+    # Windows ignores the case of an extension, so ".PDF" is accepted too.
+    suffix = PureWindowsPath(path).suffix
+    if not suffix:
+        raise ValidationError("فایل نقشه باید پسوند داشته باشد (مثلاً drawing.pdf).")
+    if suffix.casefold() != ".pdf":
+        raise ValidationError(f"فایل نقشه باید PDF باشد؛ پسوند «{suffix}» مجاز نیست.")
+
+
 def _check_drawing_path(path: str) -> None:
     """Raise a Persian ValidationError unless path is a relative .pdf file path."""
     if not _is_safe_relative_path(path):
@@ -310,12 +321,7 @@ def _check_drawing_path(path: str) -> None:
             "مسیر فایل نقشه باید نسبت به پوشه‌ی نقشه‌ها باشد "
             "(بدون مسیر کامل و بدون «..»)."
         )
-    # Windows ignores the case of an extension, so ".PDF" is accepted too.
-    suffix = PureWindowsPath(path).suffix
-    if not suffix:
-        raise ValidationError("فایل نقشه باید پسوند داشته باشد (مثلاً drawing.pdf).")
-    if suffix.casefold() != ".pdf":
-        raise ValidationError(f"فایل نقشه باید PDF باشد؛ پسوند «{suffix}» مجاز نیست.")
+    _check_pdf_suffix(path)
 
 
 def _check_part_conflicts(others: list, code: str, path: str) -> None:
@@ -490,24 +496,76 @@ def create_opc_plan(conn: sqlite3.Connection, part_id: int, steps: list[dict]) -
         _insert_plan_steps(conn, part_id, steps)
 
 
+def _check_source_pdf(source_pdf: str) -> Path:
+    """Return the chosen file as a Path; it must be an existing .pdf file."""
+    clean = _clean_text(source_pdf)
+    if not clean:
+        raise ValidationError("فایل نقشه را انتخاب کنید.")
+    _check_pdf_suffix(clean)
+    source = Path(clean)
+    if not source.is_file():
+        raise ValidationError("فایل نقشه‌ی انتخاب‌شده پیدا نشد.")
+    return source
+
+
+def _drawing_target(drawings_dir: Path, source: Path) -> tuple[str, bool]:
+    """Return (path stored in the database, whether the file must be copied).
+
+    A file already inside drawings/ is used where it is. Any other file is copied
+    to drawings/ under its own name, and an existing file with that name is never
+    overwritten.
+    """
+    try:
+        inside = source.resolve().relative_to(drawings_dir.resolve())
+    except ValueError:
+        pass
+    else:
+        return inside.as_posix(), False
+    if (drawings_dir / source.name).exists():
+        raise ValidationError(
+            f"در پوشه‌ی نقشه‌ها از قبل فایلی به نام «{source.name}» هست؛ "
+            "نام فایل را عوض کنید."
+        )
+    return source.name, True
+
+
+def _copy_drawing(drawings_dir: Path, source: Path, stored_path: str) -> None:
+    """Copy the chosen PDF into drawings/; a failed copy leaves no partial file."""
+    target = drawings_dir / stored_path
+    try:
+        drawings_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+    except OSError:
+        target.unlink(missing_ok=True)
+        raise ValidationError("کپی فایل نقشه در پوشه‌ی نقشه‌ها ممکن نشد.") from None
+
+
 def create_part_with_plan(
     conn: sqlite3.Connection,
+    drawings_dir: Path,
     code: str,
     name: str,
-    drawing_pdf_path: str,
+    source_pdf: str,
     steps: list[dict],
 ) -> int:
-    """Create a part and its whole process plan in one transaction; return the part id."""
-    clean_code, clean_name, clean_path = _check_new_part(
-        conn, code, name, drawing_pdf_path
-    )
+    """Create a part, its process plan and its drawing; return the part id.
+
+    source_pdf is a real PDF file chosen by the user. It is copied to drawings_dir
+    and only its path relative to drawings_dir is stored.
+    """
+    source = _check_source_pdf(source_pdf)
+    stored_path, needs_copy = _drawing_target(drawings_dir, source)
+    clean_code, clean_name, clean_path = _check_new_part(conn, code, name, stored_path)
     _validate_opc_tree(steps)
     _check_plan_stations(conn, steps)
 
-    # One transaction: if the plan fails to save, the part is not saved either.
+    # One transaction: the copy comes last, so if the plan or the copy fails the part
+    # is not saved; if an earlier insert fails nothing was copied.
     with conn:
         part_id = db.insert_part(conn, clean_code, clean_name, clean_path)
         _insert_plan_steps(conn, part_id, steps)
+        if needs_copy:
+            _copy_drawing(drawings_dir, source, clean_path)
     return part_id
 
 
