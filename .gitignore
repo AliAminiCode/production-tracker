@@ -27,3 +27,8 @@ my_test_outside_of_project/
 # Local files that are not part of the delivery
 src/production_tracker/ui/demo_services.py
 project-structure.txt
+
+# PDFs added by the user through the app (only the two sample drawings are tracked)
+drawings/*
+!drawings/body_polisher.pdf
+!drawings/wheel_frame.pdf
