@@ -66,6 +66,10 @@ CARD_RADIUS = 13
 TABLE_RADIUS = 10  # tables, tab pills and note boxes inside a card
 FIELD_RADIUS = 7
 SIDEBAR_WIDTH = 240
+DIALOG_WIDTH = 460
+DIALOG_RADIUS = 24  # popup dialogs (add plan step)
+DIALOG_FIELD_RADIUS = 14  # fields and buttons inside a popup dialog
+DIALOG_ICON_BOX = 44  # round icon badge in a popup title
 
 # Persian labels of the three step statuses
 STATUS_LABELS = {"done": "انجام‌شده", "active": "فعال", "locked": "قفل‌شده"}
