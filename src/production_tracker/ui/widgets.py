@@ -125,6 +125,20 @@ def plan_to_draft(opc_steps: list[dict]) -> list[dict]:
     ]
 
 
+def remove_with_descendants(draft: list[dict], step_no: int) -> list[dict]:
+    """Return the draft without step_no and every step below it (input is kept)."""
+    removed = {step_no}
+    grew = True
+    # Repeat until no step is left whose parent was removed (any list order works)
+    while grew:
+        grew = False
+        for step in draft:
+            if step["parent_step_no"] in removed and step["step_no"] not in removed:
+                removed.add(step["step_no"])
+                grew = True
+    return [step for step in draft if step["step_no"] not in removed]
+
+
 def draft_rows_for_tree(draft: list[dict], station_names: dict[int, str]) -> list[dict]:
     """Turn draft steps into the rows build_tree_view reads (no status needed)."""
     return [

@@ -168,3 +168,33 @@ def test_draft_rows_carry_the_keys_the_tree_reads():
         "workstation_name": "فرزکاری CNC",
         "description": "فرز",
     }
+
+
+def test_remove_with_descendants_removes_the_whole_branch(seeded):
+    draft = w.plan_to_draft(_plan_of(seeded, "P-002"))  # 1 -> 2 -> (3, 4)
+
+    left = w.remove_with_descendants(draft, 2)
+
+    assert [step["step_no"] for step in left] == [1]
+
+
+def test_remove_with_descendants_keeps_the_other_branch(seeded):
+    draft = w.plan_to_draft(_plan_of(seeded, "P-002"))
+
+    left = w.remove_with_descendants(draft, 3)
+
+    assert [step["step_no"] for step in left] == [1, 2, 4]
+
+
+def test_remove_with_descendants_of_the_root_empties_the_draft(seeded):
+    draft = w.plan_to_draft(_plan_of(seeded, "P-001"))
+
+    assert w.remove_with_descendants(draft, 1) == []
+
+
+def test_remove_with_descendants_does_not_change_its_input(seeded):
+    draft = w.plan_to_draft(_plan_of(seeded, "P-002"))
+
+    w.remove_with_descendants(draft, 2)
+
+    assert len(draft) == 4
