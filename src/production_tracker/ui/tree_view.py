@@ -2,6 +2,8 @@
 
 The positions come from tree_layout.compute_layout. Rows are read with
 row["key"], so any mapping works (the services return plain dicts).
+
+A tree wider than the space it sits in scrolls sideways and starts at its middle.
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ from typing import Any
 import flet as ft
 import flet.canvas as cv
 
-from production_tracker.ui import theme
+from production_tracker.ui import theme, trace
 from production_tracker.ui.tree_layout import Positions, Step, compute_layout
 
 FONT_FAMILY_FALLBACK: list[str] = ["Segoe UI"]
@@ -48,6 +50,11 @@ STATUS_COLORS: dict[str, str] = {
 }
 
 
+def centered_scroll_offset(content_width: float, viewport_width: float) -> float:
+    """Scroll offset that shows the middle of the content; 0 if it already fits."""
+    return max(content_width - viewport_width, 0) / 2
+
+
 def build_tree_view(
     steps: Sequence[Step],
     node_width: float = 240,
@@ -65,8 +72,8 @@ def build_tree_view(
     With ``show_status=False`` the cards show only the step number, workstation and
     description, and the rows need no ``status`` key (a plan without an order).
 
-    The control is exactly as large as the tree and has no scrolling, so place it where
-    the page has room for its full size.
+    The tree is exactly as large as its layout. When it is wider than the space it
+    sits in, it scrolls sideways and starts centered; a narrower tree stays centered.
     """
     if show_status:
         _validate_statuses(steps)
@@ -98,13 +105,35 @@ def build_tree_view(
         width=stack_width,
         height=stack_height,
     )
-    # No scrolling: the Stack has an exact size, so this Row is exactly as tall as the
-    # tree. It is centered when the tree is narrower than the box.
-    return ft.Row(
-        controls=[stack],
-        alignment=ft.MainAxisAlignment.CENTER,
+
+    # The holder is as wide as the viewport (or the tree, if wider) and centers the
+    # tree, so a narrow tree sits in the middle and a wide one scrolls inside the Row.
+    holder = ft.Container(
+        content=stack, width=stack_width, alignment=ft.Alignment(0, 0)
+    )
+    scroller = ft.Row(
+        controls=[holder],
+        scroll=ft.ScrollMode.AUTO,
+        spacing=0,
         vertical_alignment=ft.CrossAxisAlignment.START,
     )
+    last_viewport = {"width": None}
+
+    async def on_viewport_change(e: ft.LayoutSizeChangeEvent) -> None:
+        """Fit the holder to the viewport and move the scroll to the tree's middle."""
+        if e.width == last_viewport["width"]:
+            return
+        last_viewport["width"] = e.width
+        try:
+            holder.width = max(stack_width, e.width)
+            holder.update()
+            await scroller.scroll_to(
+                offset=centered_scroll_offset(stack_width, e.width)
+            )
+        except Exception as error:  # noqa: BLE001 - last-resort handler, like guard
+            trace.err("TREE_VIEW.SCROLL", error)
+
+    return ft.Container(content=scroller, on_size_change=on_viewport_change)
 
 
 def _build_connectors(

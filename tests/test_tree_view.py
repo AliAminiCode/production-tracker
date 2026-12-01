@@ -6,7 +6,7 @@ import flet as ft
 import pytest
 
 from production_tracker import db, services
-from production_tracker.ui.tree_view import build_tree_view
+from production_tracker.ui.tree_view import build_tree_view, centered_scroll_offset
 
 ORDERED_AT = "2026-11-07 08:00:00"
 
@@ -52,3 +52,14 @@ def test_unknown_status_is_rejected() -> None:
     rows = [{"step_no": 1, "previous_step_no": None, "status": "broken"}]
     with pytest.raises(ValueError, match="unknown status"):
         build_tree_view(rows)
+
+
+@pytest.mark.parametrize(
+    ("content", "viewport", "expected"),
+    [(1000, 400, 300), (400, 400, 0), (300, 400, 0)],
+)
+def test_scroll_starts_at_the_middle_only_when_the_tree_is_wider(
+    content, viewport, expected
+) -> None:
+    """A wide tree starts centered; a tree that fits needs no scrolling."""
+    assert centered_scroll_offset(content, viewport) == expected
