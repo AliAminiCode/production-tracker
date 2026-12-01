@@ -2,7 +2,7 @@
 
 [🇬🇧 English](README.md) · 🇮🇷 فارسی
 
-همه‌ی تست‌ها با `pytest` و روی یک **دیتابیس واقعی SQLite در حافظه** (`:memory:`) اجرا می‌شوند که از `schema.sql` واقعی ساخته شده است. هیچ چیزی جعلی (fake) نیست، به‌جز در چهار تست rollback (پایین‌تر را ببینید).
+همه‌ی تست‌ها با `pytest` و روی یک **دیتابیس واقعی SQLite در حافظه** (`:memory:`) اجرا می‌شوند که از `schema.sql` واقعی ساخته شده است. هیچ چیزی جعلی (fake) نیست، به‌جز در شش تست rollback (پایین‌تر را ببینید).
 
 ```bash
 uv run pytest            # run everything
@@ -25,14 +25,14 @@ uv run pytest --collect-only -q             # list tests without running them
 | **Seed** | داده‌ی نمونه و سفارش‌های نمونه که از طریق `services` ساخته می‌شوند | `test_seed.py` |
 | **چیدمان درخت** | تابع خالص چیدمان، به‌علاوه‌ی استفاده‌ی آن روی ردیف‌های واقعی trace | `test_tree_layout.py` |
 | **رندر درخت** | `build_tree_view` از ردیف‌های واقعی trace یک کنترل Flet می‌سازد | `test_tree_view.py` |
-| **کمک‌های UI** | تبدیل ارقام، خواندن ورودی تایپ‌شده، جستجوی فهرست و نمایش شمسی زمان در `ui.widgets`، بدون صفحه‌ی Flet | `test_widgets.py` |
+| **کمک‌های UI** | تبدیل ارقام، خواندن ورودی تایپ‌شده، جستجوی فهرست، نمایش شمسی زمان و کمک‌های پیش‌نویس روند در `ui.widgets`، بدون صفحه‌ی Flet | `test_widgets.py` |
 | **صفحه‌های UI** | اینجا پوشش داده نشده‌اند | — |
 
-بیشتر این‌ها تست‌های یکپارچگی سبک‌اند: چند لایه‌ی واقعی که با هم کار می‌کنند. تست‌های واحد خالص در `test_tree_layout.py`، `test_widgets.py` و نیمه‌ی اول `test_opc_plan.py` هستند (بررسی شکل درخت؛ بدون صفحه‌ی Flet و بدون SQL)؛ فقط آخرین تست `test_tree_layout.py` ردیف‌های واقعی trace را که از `services` می‌آیند به چیدمان می‌دهد.
+بیشتر این‌ها تست‌های یکپارچگی سبک‌اند: چند لایه‌ی واقعی که با هم کار می‌کنند. تست‌های واحد خالص در `test_tree_layout.py`، بخش‌های ارقام، ورودی، جستجو و زمان در `test_widgets.py` و نیمه‌ی اول `test_opc_plan.py` هستند (بررسی شکل درخت؛ بدون صفحه‌ی Flet و بدون SQL). تست‌های پیش‌نویس روند در `test_widgets.py` برای داشتن روند واقعی از دیتابیس `seeded` می‌خوانند؛ فقط آخرین تست `test_tree_layout.py` ردیف‌های واقعی trace را که از `services` می‌آیند به چیدمان می‌دهد.
 
-تنها جعلی‌ها چهار تست rollback‌اند که با `monkeypatch` یک تابع `db` را در میانه‌ی کار شکست می‌دهند. دیتابیس باز هم واقعی است، چون هدف اثبات این است که تراکنش واقعی هیچ داده‌ی نیمه‌نوشته‌ای باقی نمی‌گذارد. این‌ها در `test_create_order.py`، `test_complete_step.py` (دو تا) و `test_opc_plan.py` هستند.
+تنها جعلی‌ها شش تست rollback‌اند. پنج تا با `monkeypatch` یک تابع `db` را در میانه‌ی کار شکست می‌دهند: `test_create_order.py`، `test_complete_step.py` (دو تا) و `test_opc_plan.py` (دو تا، برای `create_opc_plan` و `create_part_with_plan`). ششمی هم در `test_opc_plan.py` است و کپی فایل (`shutil.copy2`) را در میانه‌ی کار شکست می‌دهد. دیتابیس باز هم واقعی است، چون هدف اثبات این است که تراکنش واقعی هیچ داده‌ی نیمه‌نوشته و هیچ فایل نیمه‌کپی‌شده‌ای باقی نمی‌گذارد.
 
-توابعی که فقط یک نوشتن دارند (مثل `create_workstation` و `update_part`) تست rollback ندارند: با یک `INSERT` یا `UPDATE` چیزی نیمه‌نوشته نمی‌ماند.
+توابعی که فقط یک نوشتن دارند (مثل `create_workstation` و `update_part`) تست rollback ندارند: با یک `INSERT` یا `UPDATE` چیزی نیمه‌نوشته نمی‌ماند. `create_part_with_plan` چند ردیف می‌نویسد و یک فایل کپی می‌کند، پس تست rollback دارد.
 
 ## راه‌اندازی مشترک (`conftest.py`)
 
@@ -47,6 +47,8 @@ uv run pytest --collect-only -q             # list tests without running them
 - `P-002`: یک درخت. برش، بعد CNC، بعد دو شاخه‌ی موازی (رنگ‌کاری و پولیش) که هر دو برگ‌اند.
 
 helperهای کوچکی مثل `_part_id`، `_new_order`، `_order_step_id`، `_station_id` و `_operator_id` عمداً در هر فایل تکرار شده‌اند. fixture نیستند، پس هر فایل را می‌شود جداگانه خواند.
+
+تست‌هایی که فایل کپی می‌کنند (`create_part_with_plan` و `get_drawing_path`) از `tmp_path` در pytest استفاده می‌کنند، پس پوشه‌ی واقعی `drawings/` هرگز تغییر نمی‌کند. تنها تستی که آن را می‌خواند `test_sample_drawing_files_exist` است.
 
 ## فایل به فایل
 
@@ -218,7 +220,7 @@ helperهای کوچکی مثل `_part_id`، `_new_order`، `_order_step_id`، `_
 
 ### `test_parts.py`: افزودن و ویرایش قطعه
 
-در اسکیما فقط `code` یکتا است، پس نام قطعه‌ها می‌تواند تکراری باشد. مسیر نقشه باید نسبت به `drawings/` باشد (نه مطلق و بدون بخش `..`) و یک فایل نقشه فقط به یک قطعه تعلق دارد (مثل ویندوز مقایسه می‌شود: حروف بزرگ و کوچک و جداکننده مهم نیست). وجود فایل PDF هنگام ساخت چک نمی‌شود؛ هنگام باز کردن فایل چک می‌شود. مجموع: ۴۷ تست.
+در اسکیما فقط `code` یکتا است، پس نام قطعه‌ها می‌تواند تکراری باشد. مسیر نقشه باید نسبت به `drawings/` باشد (نه مطلق و بدون بخش `..`) و یک فایل نقشه فقط به یک قطعه تعلق دارد (مثل ویندوز مقایسه می‌شود: حروف بزرگ و کوچک و جداکننده مهم نیست). پسوند فایل نقشه باید `.pdf` باشد (هر حالت حروف). وجود فایل PDF هنگام ساخت چک نمی‌شود؛ هنگام باز کردن فایل چک می‌شود. پیام خطای کد یا فایل تکراری، نام قطعه‌ی دارنده را می‌گوید. مجموع: ۶۵ تست.
 
 | تست | چه چیزی را بررسی می‌کند |
 |---|---|
@@ -242,10 +244,19 @@ helperهای کوچکی مثل `_part_id`، `_new_order`، `_order_step_id`، `_
 | `test_update_with_its_own_code_and_drawing_is_accepted` | نگه داشتن کد و فایل خودش تکراری نیست (خودِ قطعه کنار گذاشته می‌شود). |
 | `test_update_can_change_only_the_drawing_case` | تغییر فقط حروف بزرگ و کوچک نام فایل خودش مجاز است. |
 | `test_update_name_to_another_parts_name_is_accepted` | نام‌ها می‌توانند تکراری باشند، پس این ویرایش پذیرفته می‌شود. |
+| `test_drawing_path_without_a_pdf_extension_is_rejected` (۶ حالت: `drawing`، `drawing.`، `.pdf`، `a.txt`، `a.pdf.exe`، `sub.pdf/drawing`) | مسیری که به `.pdf` ختم نشود رد می‌شود؛ چیزی ذخیره نمی‌شود. |
+| `test_pdf_extension_in_any_case_is_accepted` (۳ حالت) | `a.pdf`، `A.PDF` و `sub/my.drawing.pdf` پذیرفته می‌شوند. |
+| `test_update_with_a_non_pdf_path_is_rejected` (۳ حالت) | ویرایش به مسیر بدون `.pdf` رد می‌شود؛ مسیر قبلی می‌ماند. |
+| `test_update_to_a_pdf_in_capital_letters_is_accepted` | ویرایش به `NEW.PDF` پذیرفته می‌شود. |
+| `test_missing_and_wrong_extension_give_different_messages` | نبودن پسوند و پسوند اشتباه (`.txt`) پیام‌های متفاوت می‌دهند. |
+| `test_duplicate_code_error_names_the_part_that_uses_it` | پیام، نام قطعه‌ای را که کد را دارد می‌گوید. |
+| `test_duplicate_drawing_error_names_the_part_and_its_code` | پیام، نام فایل، قطعه و کد آن را می‌گوید. |
+| `test_update_duplicate_code_error_names_the_other_part` | همین برای ویرایش به کد قطعه‌ی دیگر. |
+| `test_update_duplicate_drawing_error_names_the_other_part_and_its_code` | همین برای ویرایش به فایل قطعه‌ی دیگر. |
 
 ### `test_opc_plan.py`: روند تولید (OPC)
 
-دو بخش در یک فایل. یک روند فهرستی از مرحله‌ها با `step_no`، `workstation_id`، `parent_step_no` (برای ریشه `None`) و `description` است. مجموع: ۳۰ تست.
+سه بخش در یک فایل. یک روند فهرستی از مرحله‌ها با `step_no`، `workstation_id`، `parent_step_no` (برای ریشه `None`) و `description` است. مجموع: ۵۳ تست.
 
 **۱. شکل درخت** (`_validate_opc_tree`، خالص: بدون دیتابیس و بدون fixture)
 
@@ -279,6 +290,30 @@ helperهای کوچکی مثل `_part_id`، `_new_order`، `_order_step_id`، `_
 | `test_unknown_workstation_is_rejected_and_nothing_is_saved` | ایستگاه ناشناس رد می‌شود؛ هیچ مرحله‌ای ذخیره نمی‌شود. |
 | `test_broken_tree_is_rejected_and_nothing_is_saved` | درخت خراب پیش از هر نوشتن رد می‌شود. |
 | `test_failure_midway_leaves_no_partial_plan` | **Rollback.** درج مرحله‌ی سوم عمداً شکست می‌خورد؛ بعد از آن هیچ مرحله‌ای از روند نمی‌ماند. |
+
+**۳. `create_part_with_plan`** (دیتابیس واقعی، یک تراکنش، `tmp_path` به‌جای پوشه‌ی نقشه‌ها)
+
+`create_part_with_plan(conn, drawings_dir, code, name, source_pdf, steps)` یک قطعه، روندش و نقشه‌اش را با هم ذخیره می‌کند. `source_pdf` یک فایل PDF واقعی است که کاربر انتخاب کرده؛ به پوشه‌ی نقشه‌ها کپی می‌شود و فقط مسیر نسبی ذخیره می‌شود. تست‌های «چیزی ذخیره نمی‌شود» یک `_snapshot` (کد قطعه‌ها، تعداد مرحله‌ها، فایل‌های پوشه‌ی نقشه‌ها) را پیش و پس از فراخوانی ردشده مقایسه می‌کنند.
+
+| تست | چه چیزی را بررسی می‌کند |
+|---|---|
+| `test_part_is_saved_with_stripped_values_and_the_file_name_only` | کد و نام بدون فاصله‌ی دو سر ذخیره می‌شوند و مسیر ذخیره‌شده فقط نام فایل است. |
+| `test_drawing_is_copied_and_the_original_stays` | PDF با همان محتوا کپی می‌شود و فایل اصلی می‌ماند. |
+| `test_part_with_plan_links_steps_to_their_parents` | ۴ مرحله با والدهای درست ذخیره می‌شوند. |
+| `test_part_with_a_root_only_plan_is_accepted` | روند فقط با مرحله‌ی ریشه مجاز است. |
+| `test_part_created_with_a_plan_can_be_ordered` | قطعه‌ی تازه قابل سفارش است: ریشه `active` و بقیه `locked`. |
+| `test_file_already_inside_drawings_is_used_without_a_copy` | فایلی که از قبل در `drawings/` است همان‌جا استفاده می‌شود. |
+| `test_file_inside_a_drawings_subfolder_keeps_its_relative_path` | فایل داخل زیرپوشه به‌صورت `sub/h.pdf` ذخیره می‌شود. |
+| `test_existing_file_with_the_same_name_in_drawings_is_rejected` | فایل هم‌نام در `drawings/` هرگز بازنویسی نمی‌شود؛ چیزی ذخیره نمی‌شود. |
+| `test_bad_source_file_is_rejected_and_nothing_is_saved` (۵ حالت: خالی، فقط فاصله، `None`، فایل گم‌شده، غیر PDF) | فایل مبدأ نامعتبر رد می‌شود؛ چیزی ذخیره نمی‌شود. |
+| `test_bad_part_field_is_rejected_and_nothing_is_saved` (۲ حالت) | کد یا نام خالی رد می‌شود؛ چیزی ذخیره نمی‌شود. |
+| `test_duplicate_part_code_is_rejected_and_nothing_is_saved` | کد موجود رد می‌شود؛ چیزی ذخیره نمی‌شود. |
+| `test_drawing_name_used_by_another_part_is_rejected_and_nothing_is_saved` (۲ حالت) | نام فایلی که قطعه‌ی دیگری دارد رد می‌شود، حتی با حروف متفاوت. |
+| `test_empty_plan_is_rejected_and_the_part_is_not_saved` | روند خالی رد می‌شود؛ قطعه ذخیره نمی‌شود. |
+| `test_broken_tree_is_rejected_and_the_part_is_not_saved` | روند با دو ریشه رد می‌شود؛ قطعه ذخیره نمی‌شود. |
+| `test_unknown_workstation_is_rejected_and_the_part_is_not_saved` | ایستگاه ناشناس رد می‌شود؛ قطعه ذخیره نمی‌شود. |
+| `test_failure_midway_leaves_no_part_no_steps_and_no_file` | **Rollback.** درج مرحله‌ی سوم شکست می‌خورد؛ نه قطعه می‌ماند، نه مرحله، نه فایل. |
+| `test_failed_copy_rolls_back_the_part_and_leaves_no_partial_file` | **Rollback.** کپی بعد از نوشتن چند بایت شکست می‌خورد؛ قطعه rollback می‌شود و فایل نیمه‌نوشته پاک می‌شود. |
 
 ### `test_services_boundary.py`: هیچ `sqlite3.Row` از `services` بیرون نمی‌آید
 
@@ -320,7 +355,7 @@ helperهای کوچکی مثل `_part_id`، `_new_order`، `_order_step_id`، `_
 
 ### `test_widgets.py`: کمک‌های نمایش و ورودی UI
 
-توابع ساده‌ی `ui.widgets` را تست می‌کند؛ به صفحه‌ی Flet و دیتابیس نیازی نیست.
+توابع ساده‌ی `ui.widgets` را تست می‌کند؛ به صفحه‌ی Flet نیازی نیست. مجموع: ۲۷ تست. تست‌های پیش‌نویس روند از دیتابیس `seeded` استفاده می‌کنند.
 
 | تست | چه چیزی را بررسی می‌کند |
 |---|---|
@@ -337,6 +372,14 @@ helperهای کوچکی مثل `_part_id`، `_new_order`، `_order_step_id`، `_
 | `test_fmt_datetime_drops_the_seconds` | نمایش فقط `HH:MM` است و ثانیه ندارد. |
 | `test_fmt_datetime_shows_a_dash_for_a_missing_time` | زمان خالی با خط تیره نمایش داده می‌شود. |
 | `test_displayed_jalali_time_converts_back_to_the_stored_time` (۵ حالت) | زمان شمسی نمایش‌داده‌شده به زمان ذخیره‌شده برمی‌گردد (شامل مرز نوروز و روز کبیسه)؛ فقط ثانیه از دست می‌رود. |
+| `test_plan_to_draft_names_parents_by_step_number` | مرحله‌های ذخیره‌شده به پیش‌نویسی تبدیل می‌شوند که والدها را با `step_no` نام می‌برد. |
+| `test_plan_to_draft_keeps_station_and_description` | ایستگاه و شرح بدون تغییر کپی می‌شوند. |
+| `test_plan_to_draft_is_a_valid_plan_for_services` | پیش‌نویس از بررسی درخت `services` رد می‌شود. |
+| `test_draft_rows_carry_the_keys_the_tree_reads` | ردیف‌های پیش‌نویس کلیدهای موردنیاز `build_tree_view` را می‌گیرند. |
+| `test_remove_with_descendants_removes_the_whole_branch` | حذف یک مرحله همه‌ی زیرمجموعه‌اش را هم حذف می‌کند. |
+| `test_remove_with_descendants_keeps_the_other_branch` | شاخه‌ی هم‌سطح می‌ماند. |
+| `test_remove_with_descendants_of_the_root_empties_the_draft` | حذف ریشه پیش‌نویس را خالی می‌کند. |
+| `test_remove_with_descendants_does_not_change_its_input` | فهرست اصلی تغییر نمی‌کند. |
 
 ## قراردادها
 
@@ -344,6 +387,7 @@ helperهای کوچکی مثل `_part_id`، `_new_order`، `_order_step_id`، `_
 - هر تست یک حالت معتبر می‌سازد و فقط یک مقدار را خراب می‌کند، تا دقیقاً روی همان قاعده شکست بخورد.
 - تست‌ها می‌توانند برای آماده‌سازی یا بررسی داده مستقیم SQL بنویسند. فقط `ui/` و `services.py` اجازه‌ی داشتن SQL ندارند.
 - `services` ردیف‌ها را به‌صورت `dict` ساده (با `TypedDict` اعلام‌شده) برمی‌گرداند، پس تست‌های `services` ردیف‌ها را با کلید می‌خوانند. توابع `db` هنوز `sqlite3.Row` برمی‌گردانند و تست‌هایی که مستقیم `db` را صدا می‌زنند هم آن‌ها را با کلید می‌خوانند.
-- تست‌های rollback تابع را در ماژول `db` patch می‌کنند، که کار می‌کند چون `services` آن را به‌صورت `db.<name>` صدا می‌زند.
+- تست‌های rollback تابع را در ماژول `db` patch می‌کنند، که کار می‌کند چون `services` آن را به‌صورت `db.<name>` صدا می‌زند. تست rollback کپی فایل به‌جای آن `services.shutil.copy2` را patch می‌کند.
+- تست‌هایی که فایل می‌سازند یا کپی می‌کنند از `tmp_path` و مقایسه‌ی snapshot پیش و پس از اجرا استفاده می‌کنند تا ثابت کنند فراخوانی ردشده چیزی را تغییر نداده است.
 - تست‌های توابع ویرایش علاوه بر تغییر، چیزهای بدون تغییر را هم بررسی می‌کنند: بعد از ویرایش ردشده مقدارهای قبلی هنوز هستند، و ذخیره‌ی یک رکورد با مقدارهای خودش تکراری حساب نمی‌شود.
 - تست‌هایی که چند مرحله را تمام می‌کنند زمان‌هایی مطابق روند می‌گذارند: مرحله‌ی N از `(8 + N):00` تا `(9 + N):00` اجرا می‌شود، پس هیچ مرحله‌ای قبل از پایان والدش شروع نمی‌شود.

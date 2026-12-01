@@ -2,7 +2,7 @@
 
 🇬🇧 English · [🇮🇷 فارسی](README.fa.md)
 
-All tests run with `pytest` against a **real SQLite database in memory** (`:memory:`), built from the real `schema.sql`. Nothing is faked except in four rollback tests (see below).
+All tests run with `pytest` against a **real SQLite database in memory** (`:memory:`), built from the real `schema.sql`. Nothing is faked except in six rollback tests (see below).
 
 ```bash
 uv run pytest            # run everything
@@ -25,14 +25,14 @@ The suite is not a classic test pyramid. Business rules and SQL are tightly coup
 | **Seed** | Sample data and sample orders built through `services` | `test_seed.py` |
 | **Tree layout** | The pure layout function, plus its use on real trace rows | `test_tree_layout.py` |
 | **Tree rendering** | `build_tree_view` builds a Flet control from real trace rows | `test_tree_view.py` |
-| **UI helpers** | Digit conversion, typed-input parsing, list search and Jalali time display of `ui.widgets`, without a Flet page | `test_widgets.py` |
+| **UI helpers** | Digit conversion, typed-input parsing, list search, Jalali time display and plan-draft helpers of `ui.widgets`, without a Flet page | `test_widgets.py` |
 | **UI pages** | Not covered here | — |
 
-Most of these are light integration tests: several real layers working together. The pure unit tests are in `test_tree_layout.py`, `test_widgets.py` and the first half of `test_opc_plan.py` (the tree shape check, no Flet page and no SQL); only the last test of `test_tree_layout.py` feeds real trace rows from `services` to the layout.
+Most of these are light integration tests: several real layers working together. The pure unit tests are in `test_tree_layout.py`, the digit, input, search and time sections of `test_widgets.py`, and the first half of `test_opc_plan.py` (the tree shape check, no Flet page and no SQL). The plan-draft tests in `test_widgets.py` read a seeded database for realistic plans; only the last test of `test_tree_layout.py` feeds real trace rows from `services` to the layout.
 
-The only fakes are four rollback tests that use `monkeypatch` to make one `db` function fail halfway. The database stays real, because the point is to prove that the real transaction leaves no half-written data. They are in `test_create_order.py`, `test_complete_step.py` (two) and `test_opc_plan.py`.
+The only fakes are six rollback tests. Five use `monkeypatch` to make one `db` function fail halfway: `test_create_order.py`, `test_complete_step.py` (two) and `test_opc_plan.py` (two, for `create_opc_plan` and `create_part_with_plan`). The sixth, also in `test_opc_plan.py`, makes the file copy (`shutil.copy2`) fail halfway. The database stays real, because the point is to prove that the real transaction leaves no half-written data, and no half-copied file.
 
-The single-write functions (`create_workstation`, `update_part` and the like) have no rollback test: with one `INSERT` or `UPDATE` there is nothing that can be left half-written.
+The single-write functions (`create_workstation`, `update_part` and the like) have no rollback test: with one `INSERT` or `UPDATE` there is nothing that can be left half-written. `create_part_with_plan` writes several rows and copies a file, so it has rollback tests.
 
 ## Shared setup (`conftest.py`)
 
@@ -47,6 +47,8 @@ Sample parts used in many tests:
 - `P-002`: a tree. Cut, then CNC, then two parallel branches (paint and polish) that are both leaves.
 
 Small helpers such as `_part_id`, `_new_order`, `_order_step_id`, `_station_id` and `_operator_id` are repeated in each file on purpose. They are not fixtures, so each file can be read on its own.
+
+Tests that copy files (`create_part_with_plan`, `get_drawing_path`) use pytest's `tmp_path`, so the real `drawings/` folder is never changed. The only test that reads it is `test_sample_drawing_files_exist`.
 
 ## File by file
 
@@ -218,7 +220,7 @@ The unique key is the **pair** (first name, last name), compared after normalizi
 
 ### `test_parts.py`: add and edit parts
 
-Only `code` is `UNIQUE` in the schema, so part names may repeat. The drawing path must be relative to `drawings/` (not absolute, no `..` part), and one drawing file belongs to one part (compared like Windows does: case and separators ignored). The existence of the PDF file is not checked here; it is checked when the file is opened. Total: 47 tests.
+Only `code` is `UNIQUE` in the schema, so part names may repeat. The drawing path must be relative to `drawings/` (not absolute, no `..` part), and one drawing file belongs to one part (compared like Windows does: case and separators ignored). The drawing file must end in `.pdf` (any letter case). The existence of the PDF file is not checked here; it is checked when the file is opened. The duplicate-code and duplicate-file messages name the part that already owns them. Total: 65 tests.
 
 | Test | What it checks |
 |---|---|
@@ -242,10 +244,19 @@ Only `code` is `UNIQUE` in the schema, so part names may repeat. The drawing pat
 | `test_update_with_its_own_code_and_drawing_is_accepted` | Keeping its own code and file is not a duplicate (the part itself is skipped). |
 | `test_update_can_change_only_the_drawing_case` | Changing only the case of its own file name is allowed. |
 | `test_update_name_to_another_parts_name_is_accepted` | Names may repeat, so this edit is accepted. |
+| `test_drawing_path_without_a_pdf_extension_is_rejected` (6 cases: `drawing`, `drawing.`, `.pdf`, `a.txt`, `a.pdf.exe`, `sub.pdf/drawing`) | A path that does not end in `.pdf` is rejected; nothing is saved. |
+| `test_pdf_extension_in_any_case_is_accepted` (3 cases) | `a.pdf`, `A.PDF` and `sub/my.drawing.pdf` are accepted. |
+| `test_update_with_a_non_pdf_path_is_rejected` (3 cases) | An edit to a path without `.pdf` is rejected; the old path stays. |
+| `test_update_to_a_pdf_in_capital_letters_is_accepted` | An edit to `NEW.PDF` is accepted. |
+| `test_missing_and_wrong_extension_give_different_messages` | No extension and a wrong extension (`.txt`) give different messages. |
+| `test_duplicate_code_error_names_the_part_that_uses_it` | The message names the part that already has the code. |
+| `test_duplicate_drawing_error_names_the_part_and_its_code` | The message names the file, the part and its code. |
+| `test_update_duplicate_code_error_names_the_other_part` | Same, for an edit to another part's code. |
+| `test_update_duplicate_drawing_error_names_the_other_part_and_its_code` | Same, for an edit to another part's file. |
 
 ### `test_opc_plan.py`: the process plan (OPC)
 
-Two sections in one file. A plan is a list of steps with `step_no`, `workstation_id`, `parent_step_no` (`None` for the root) and `description`. Total: 30 tests.
+Three sections in one file. A plan is a list of steps with `step_no`, `workstation_id`, `parent_step_no` (`None` for the root) and `description`. Total: 53 tests.
 
 **1. Tree shape** (`_validate_opc_tree`, pure: no database, no fixtures)
 
@@ -279,6 +290,30 @@ Two sections in one file. A plan is a list of steps with `step_no`, `workstation
 | `test_unknown_workstation_is_rejected_and_nothing_is_saved` | An unknown station is rejected; no step is saved. |
 | `test_broken_tree_is_rejected_and_nothing_is_saved` | A broken tree is rejected before anything is written. |
 | `test_failure_midway_leaves_no_partial_plan` | **Rollback.** The third step insert is made to fail; afterwards no step of the plan exists. |
+
+**3. `create_part_with_plan`** (real database, one transaction, `tmp_path` as the drawings folder)
+
+`create_part_with_plan(conn, drawings_dir, code, name, source_pdf, steps)` saves a part, its plan and its drawing together. `source_pdf` is a real PDF chosen by the user: it is copied into the drawings folder and only the relative path is stored. The "nothing is saved" tests compare a `_snapshot` (part codes, step count, files in the drawings folder) before and after the rejected call.
+
+| Test | What it checks |
+|---|---|
+| `test_part_is_saved_with_stripped_values_and_the_file_name_only` | Code and name are saved stripped; the stored path is only the file name. |
+| `test_drawing_is_copied_and_the_original_stays` | The PDF is copied with the same content and the original file stays. |
+| `test_part_with_plan_links_steps_to_their_parents` | The 4 steps are saved with the right parents. |
+| `test_part_with_a_root_only_plan_is_accepted` | A plan with only a root step is allowed. |
+| `test_part_created_with_a_plan_can_be_ordered` | The new part can be ordered: root `active`, the rest `locked`. |
+| `test_file_already_inside_drawings_is_used_without_a_copy` | A file already in `drawings/` is used where it is. |
+| `test_file_inside_a_drawings_subfolder_keeps_its_relative_path` | A file in a subfolder is stored as `sub/h.pdf`. |
+| `test_existing_file_with_the_same_name_in_drawings_is_rejected` | A file with the same name in `drawings/` is never overwritten; nothing is saved. |
+| `test_bad_source_file_is_rejected_and_nothing_is_saved` (5 cases: empty, spaces, `None`, missing file, not a PDF) | A bad source file is rejected; nothing is saved. |
+| `test_bad_part_field_is_rejected_and_nothing_is_saved` (2 cases) | An empty code or name is rejected; nothing is saved. |
+| `test_duplicate_part_code_is_rejected_and_nothing_is_saved` | An existing code is rejected; nothing is saved. |
+| `test_drawing_name_used_by_another_part_is_rejected_and_nothing_is_saved` (2 cases) | A file name used by another part is rejected, also with different case. |
+| `test_empty_plan_is_rejected_and_the_part_is_not_saved` | An empty plan is rejected; no part is saved. |
+| `test_broken_tree_is_rejected_and_the_part_is_not_saved` | A plan with two roots is rejected; no part is saved. |
+| `test_unknown_workstation_is_rejected_and_the_part_is_not_saved` | An unknown station is rejected; no part is saved. |
+| `test_failure_midway_leaves_no_part_no_steps_and_no_file` | **Rollback.** The third step insert fails; no part, no steps and no file remain. |
+| `test_failed_copy_rolls_back_the_part_and_leaves_no_partial_file` | **Rollback.** The copy fails after writing a few bytes; the part is rolled back and the half-written file is removed. |
 
 ### `test_services_boundary.py`: no `sqlite3.Row` leaves `services`
 
@@ -320,7 +355,7 @@ Guards the boundary between `services` and the UI. It uses the sample orders fro
 
 ### `test_widgets.py`: UI display and input helpers
 
-Tests the plain helpers of `ui.widgets`; no Flet page and no database are needed.
+Tests the plain helpers of `ui.widgets`; no Flet page is needed. Total: 27 tests. The plan-draft tests use the `seeded` database.
 
 | Test | What it checks |
 |---|---|
@@ -337,6 +372,14 @@ Tests the plain helpers of `ui.widgets`; no Flet page and no database are needed
 | `test_fmt_datetime_drops_the_seconds` | The display shows `HH:MM` without seconds. |
 | `test_fmt_datetime_shows_a_dash_for_a_missing_time` | A missing time is shown as a dash. |
 | `test_displayed_jalali_time_converts_back_to_the_stored_time` (5 cases) | The shown Jalali time converts back to the stored time, including the Nowruz edges and a leap day; only the seconds are lost. |
+| `test_plan_to_draft_names_parents_by_step_number` | Saved plan steps become draft steps whose parents are named by `step_no`. |
+| `test_plan_to_draft_keeps_station_and_description` | Station and description are copied unchanged. |
+| `test_plan_to_draft_is_a_valid_plan_for_services` | The draft passes the tree check of `services`. |
+| `test_draft_rows_carry_the_keys_the_tree_reads` | Draft rows get the keys `build_tree_view` reads (previous step, station name). |
+| `test_remove_with_descendants_removes_the_whole_branch` | Removing a step removes everything below it. |
+| `test_remove_with_descendants_keeps_the_other_branch` | The sibling branch stays. |
+| `test_remove_with_descendants_of_the_root_empties_the_draft` | Removing the root empties the draft. |
+| `test_remove_with_descendants_does_not_change_its_input` | The original list is not modified. |
 
 ## Conventions
 
@@ -344,6 +387,7 @@ Tests the plain helpers of `ui.widgets`; no Flet page and no database are needed
 - A test builds one valid case and breaks only one value, so it fails on exactly the rule it targets.
 - Tests may write SQL directly to prepare or inspect data. Only `ui/` and `services.py` are forbidden from containing SQL.
 - `services` returns plain dicts (declared as `TypedDict`s), so tests of `services` read rows by key. The `db` helpers still return `sqlite3.Row`, and tests that call `db` directly read those by key as well.
-- Rollback tests patch the function in the `db` module, which works because `services` calls it as `db.<name>`.
+- Rollback tests patch the function in the `db` module, which works because `services` calls it as `db.<name>`. The file-copy rollback test patches `services.shutil.copy2` instead.
+- Tests that create or copy files use `tmp_path` and compare a snapshot before and after, to prove a rejected call changed nothing.
 - Tests of an edit function also check what stayed the same: after a rejected edit, the old values are still there, and saving a record with its own values is not a duplicate.
 - Tests that finish several steps use times that follow the plan: step N runs from `(8 + N):00` to `(9 + N):00`, so no step starts before its parent has finished.
