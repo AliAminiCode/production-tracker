@@ -11,6 +11,7 @@ A desktop app for tracking the production of machine parts, from order to comple
 - **Operator form**: pick a workstation, see its active jobs, open the part's PDF drawing, and record output quantity, start time, end time and operator. The input quantity is not typed: it is the output of the parent step (the order quantity for the root step).
 - **Scrap tracking**: scrap of a step is `input - output`, stored implicitly and shown per step.
 - **Two reports**: completed orders (with the step-by-step trace, a visual step tree and delivered quantity) and frequently ordered parts.
+- **Definition data**: add and edit workstations, operators and parts. A new part is saved together with its process plan, built as an interactive draft tree, and its PDF drawing is copied into `drawings/`. Nothing can be deleted, and a saved plan cannot be edited.
 - **Transactional logic**: finishing a step, unlocking its children and closing the order happen in one database transaction.
 - **Small footprint**: standard-library `sqlite3` with no ORM, and `flet` for the UI.
 
@@ -49,7 +50,7 @@ The seed command creates `production_tracker.db` from `schema.sql` and fills it 
 
 Run the commands from the project folder with `uv run`. Paths in `config.toml` are relative to the project root, and the database file is not stored in git, so the seed step is required on a fresh clone.
 
-The "show drawing" button opens the part's PDF from `drawings/` with the default Windows viewer (`os.startfile`), which is why the app is Windows-only.
+The "show drawing" button opens the part's PDF from `drawings/` with the default Windows viewer (`os.startfile`), which is why the app is Windows-only. PDFs added through the app are copied into `drawings/` and are not tracked by git (only the two sample drawings are).
 
 ## Architecture
 
@@ -63,7 +64,7 @@ flowchart LR
 ```
 
 - **`ui/`** handles display and input only. It calls `services` and never imports `db`.
-- **`services.py`** validates input, raises `ValidationError` with a Persian message, and owns the transactions (`with conn:`). It returns plain `dict` rows declared as `TypedDict`s, so the UI never depends on `sqlite3.Row`.
+- **`services.py`** validates input, raises `ValidationError` with a Persian message, and owns the transactions (`with conn:`), including the drawing copy of `create_part_with_plan`. It returns plain `dict` rows declared as `TypedDict`s, so the UI never depends on `sqlite3.Row`.
 - **`db.py`** holds every query. Queries are parameterized and `PRAGMA foreign_keys = ON` is set on every connection.
 
 ### Data model
@@ -104,6 +105,8 @@ Key constraints: one root step per part (partial unique index), a `done` step mu
 - **Delivered quantity is an upper bound.** It is `MIN(output_qty)` over the leaf steps (steps with no children). Individual pieces are not tracked, so the number is not claimed to be exact.
 - **`completed_at` is stored on purpose.** It is a deliberate copy of the last `finished_at`, written in the same transaction that finishes the last step. This keeps the completed-orders report a simple `WHERE completed_at IS NOT NULL`.
 - **The active check lives inside the `UPDATE`.** `WHERE status = 'active'` plus a `rowcount` check makes double submits impossible.
+- **A part and its plan are saved together.** One transaction writes the part and all its steps, then copies the PDF last; a failed copy rolls everything back, so a part without a plan cannot appear.
+- **No delete, no plan editing.** Definition data is referenced by orders (`ON DELETE RESTRICT`), so deleting would break history. Editing a saved plan would break existing orders; plan versioning is the proper fix and is out of scope.
 - **No ORM.** There are few tables and the SQL and transactions stay explicit and easy to explain.
 
 ## Jalali dates
@@ -122,17 +125,20 @@ production-tracker/
 │  ├─ schema.sql       # tables, constraints, indexes
 │  ├─ seed.py          # creates the database with sample data
 │  └─ ui/              # Flet pages
-│     ├─ app.py            # window shell and sidebar
-│     ├─ operator_page.py  # pick a job and record its result
-│     ├─ orders_page.py    # create a production order
-│     ├─ reports_page.py   # completed orders, trace, frequent parts
-│     ├─ tree_layout.py    # pure layout of the step tree (no Flet)
-│     ├─ tree_view.py      # draws the tree with Flet
-│     ├─ widgets.py        # shared controls and display helpers
-│     ├─ theme.py          # colors, sizes, fonts
-│     └─ trace.py          # tagged log helpers
+│     ├─ app.py               # window shell and sidebar
+│     ├─ operator_page.py     # pick a job and record its result
+│     ├─ orders_page.py       # create a production order
+│     ├─ reports_page.py      # completed orders, trace, frequent parts
+│     ├─ workstations_page.py # list, add and rename workstations
+│     ├─ operators_page.py    # list, add and edit operators
+│     ├─ parts_page.py        # list parts, add one with its plan, edit its details
+│     ├─ tree_layout.py       # pure layout of the step tree (no Flet)
+│     ├─ tree_view.py         # draws the tree with Flet
+│     ├─ widgets.py           # shared controls and display helpers
+│     ├─ theme.py             # colors, sizes, fonts
+│     └─ trace.py             # tagged log helpers
 ├─ tests/              # pytest, in-memory database built from schema.sql
-├─ drawings/           # sample PDF drawings
+├─ drawings/           # sample PDF drawings (PDFs added in the app land here too)
 ├─ assets/             # app icon and Vazirmatn fonts
 ├─ config.toml         # database path, drawings and assets folders, log file
 └─ pyproject.toml
@@ -140,7 +146,7 @@ production-tracker/
 
 ## Testing
 
-`pytest` runs against an in-memory database created from `schema.sql`. It covers the schema constraints, order creation, finishing a step (validation, unlocking children, filling `completed_at`, rollback on failure), both reports, the step trace, the seed data, the tree layout and rendering, and the UI display helpers (digits, typed input, Jalali time display).
+`pytest` runs against an in-memory database created from `schema.sql`. It covers the schema constraints, order creation, finishing a step (validation, unlocking children, filling `completed_at`, rollback on failure), both reports, the step trace, adding and editing workstations, operators and parts, the process plan rules, saving a part with its plan and drawing (including rollback), the seed data, the tree layout and rendering, and the UI display helpers (digits, typed input, list search, Jalali time display, plan draft).
 
 ```bash
 uv run pytest
@@ -152,4 +158,4 @@ For the shape of the test suite and a table of what every test checks, see the [
 
 ## Not included yet
 
-Login and roles, CRUD forms for parts, workstations, operators and plans, steps with several prerequisites (DAG), partial deliveries, editing or deleting orders, Excel/PDF export, and multi-user or network use. The data model can grow in these directions (for example a dependency table for multiple prerequisites), but they were not needed for this project.
+Login and roles, deleting data, editing a saved process plan or an order, and Excel/PDF export.
