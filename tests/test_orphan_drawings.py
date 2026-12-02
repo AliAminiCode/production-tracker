@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from production_tracker import db, services
+from production_tracker import services
 
 
 def _drawings(tmp_path):
@@ -31,17 +31,9 @@ def test_comparison_ignores_letter_case(seeded, tmp_path):
     assert services.list_orphan_drawings(seeded, drawings) == []
 
 
-def test_file_in_a_subfolder_is_listed_with_a_slash_path(seeded, tmp_path):
+def test_pdf_in_a_subfolder_is_not_listed(seeded, tmp_path):
     drawings = _drawings(tmp_path)
     _touch(drawings, "sub/old.pdf")
-
-    assert services.list_orphan_drawings(seeded, drawings) == ["sub/old.pdf"]
-
-
-def test_subfolder_file_used_by_a_part_is_not_listed(seeded, tmp_path):
-    drawings = _drawings(tmp_path)
-    db.insert_part(seeded, "P-009", "نام", "sub/a.pdf")
-    _touch(drawings, "sub/a.pdf")
 
     assert services.list_orphan_drawings(seeded, drawings) == []
 
@@ -85,6 +77,15 @@ def test_remove_deletes_only_unused_files(seeded, tmp_path):
         "body_polisher.pdf",
         "notes.txt",
     ]
+
+
+def test_remove_leaves_files_in_subfolders_alone(seeded, tmp_path):
+    drawings = _drawings(tmp_path)
+    _touch(drawings, "body_polisher.pdf")
+    _touch(drawings, "sub/mine.pdf")
+
+    assert services.remove_orphan_drawings(seeded, drawings) == (0, [])
+    assert (drawings / "sub" / "mine.pdf").exists()
 
 
 def test_remove_with_nothing_unused_changes_nothing(seeded, tmp_path):

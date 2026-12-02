@@ -135,7 +135,7 @@ def test_cycle_detached_from_the_root_is_rejected():
 # ---------------------------------------------------------------- create_part_with_plan
 # create_part_with_plan(conn, drawings_dir, code, name, source_pdf, steps) saves a part,
 # its plan and its drawing together. source_pdf is a real PDF chosen by the user: it is
-# copied into the drawings folder and only the relative path is stored. The "nothing is
+# copied into the drawings folder and only the file name is stored. The "nothing is
 # saved" tests compare a _snapshot before and after the rejected call. The rules of the
 # part fields (code, name, extension messages) are tested in test_parts.py.
 
@@ -245,16 +245,18 @@ def test_file_already_inside_drawings_is_used_without_a_copy(seeded, tmp_path):
     assert (drawings / "handle.pdf").read_bytes() == b"%PDF original"
 
 
-def test_file_inside_a_drawings_subfolder_keeps_its_relative_path(seeded, tmp_path):
+def test_file_inside_a_drawings_subfolder_is_copied_to_the_root(seeded, tmp_path):
     drawings = tmp_path / "drawings"
     (drawings / "sub").mkdir(parents=True)
-    (drawings / "sub" / "h.pdf").write_bytes(b"%PDF")
+    (drawings / "sub" / "h.pdf").write_bytes(b"%PDF sub")
 
     part_id = services.create_part_with_plan(
         seeded, drawings, "P-003", "دسته", str(drawings / "sub" / "h.pdf"), _tree()
     )
 
-    assert db.get_part(seeded, part_id)["drawing_pdf_path"] == "sub/h.pdf"
+    assert db.get_part(seeded, part_id)["drawing_pdf_path"] == "h.pdf"
+    assert (drawings / "h.pdf").read_bytes() == b"%PDF sub"
+    assert (drawings / "sub" / "h.pdf").exists()
 
 
 def test_existing_file_with_the_same_name_in_drawings_is_rejected(seeded, tmp_path):

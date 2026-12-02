@@ -3,7 +3,7 @@
 import shutil
 import sqlite3
 from datetime import datetime
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path, PureWindowsPath
 from typing import TypedDict
 
 from production_tracker import db
@@ -291,14 +291,6 @@ def update_operator(
         db.update_operator(conn, operator_id, clean_first, clean_last)
 
 
-def _is_safe_relative_path(path: str) -> bool:
-    """True for a path inside drawings/: not absolute or rooted, no '..' part."""
-    # Check both styles: the app runs on Windows but a path may be typed with "/".
-    if PureWindowsPath(path).anchor or PurePosixPath(path).anchor:
-        return False
-    return ".." not in PureWindowsPath(path).parts
-
-
 def _path_key(path: str) -> str:
     """Key used to compare drawing paths: Windows treats them case-insensitively."""
     return PureWindowsPath(path).as_posix().casefold()
@@ -312,16 +304,6 @@ def _check_pdf_suffix(path: str) -> None:
         raise ValidationError("فایل نقشه باید پسوند داشته باشد (مثلاً drawing.pdf).")
     if suffix.casefold() != ".pdf":
         raise ValidationError(f"فایل نقشه باید PDF باشد؛ پسوند «{suffix}» مجاز نیست.")
-
-
-def _check_drawing_path(path: str) -> None:
-    """Raise a Persian ValidationError unless path is a relative .pdf file path."""
-    if not _is_safe_relative_path(path):
-        raise ValidationError(
-            "مسیر فایل نقشه باید نسبت به پوشه‌ی نقشه‌ها باشد "
-            "(بدون مسیر کامل و بدون «..»)."
-        )
-    _check_pdf_suffix(path)
 
 
 def _check_part_conflicts(others: list, code: str, path: str) -> None:
@@ -355,7 +337,6 @@ def _check_new_part(
         raise ValidationError("نام قطعه نمی‌تواند خالی باشد.")
     if not clean_path:
         raise ValidationError("مسیر فایل نقشه نمی‌تواند خالی باشد.")
-    _check_drawing_path(clean_path)
     _check_part_conflicts(db.list_parts(conn), clean_code, clean_path)
     return clean_code, clean_name, clean_path
 
@@ -503,18 +484,20 @@ def _check_source_pdf(source_pdf: str) -> Path:
 
 
 def _drawing_target(drawings_dir: Path, source: Path) -> tuple[str, bool]:
-    """Return (path stored in the database, whether the file must be copied).
+    """Return (file name stored in the database, whether the file must be copied).
 
-    A file already inside drawings/ is used where it is. Any other file is copied
-    to drawings/ under its own name, and an existing file with that name is never
-    overwritten.
+    drawings/ is flat: the stored path is always a plain file name. A file directly
+    inside drawings/ is used where it is. Any other file, including one in a
+    subfolder of drawings/, is copied to drawings/ under its own name, and an
+    existing file with that name is never overwritten.
     """
     try:
         inside = source.resolve().relative_to(drawings_dir.resolve())
     except ValueError:
         pass
     else:
-        return inside.as_posix(), False
+        if len(inside.parts) == 1:
+            return inside.name, False
     if (drawings_dir / source.name).exists():
         raise ValidationError(
             f"در پوشه‌ی نقشه‌ها از قبل فایلی به نام «{source.name}» هست؛ "
@@ -545,7 +528,7 @@ def create_part_with_plan(
     """Create a part, its process plan and its drawing; return the part id.
 
     source_pdf is a real PDF file chosen by the user. It is copied to drawings_dir
-    and only its path relative to drawings_dir is stored.
+    and only its file name is stored.
     """
     source = _check_source_pdf(source_pdf)
     stored_path, needs_copy = _drawing_target(drawings_dir, source)
@@ -564,20 +547,20 @@ def create_part_with_plan(
 
 
 def list_orphan_drawings(conn: sqlite3.Connection, drawings_dir: Path) -> list[str]:
-    """Return the PDFs in drawings_dir (relative, with '/') that no part uses."""
+    """Return the PDF names directly in drawings_dir that no part uses."""
     parts = db.list_parts(conn)
     # An empty or damaged database must never make every file look unused.
     if not parts or not drawings_dir.is_dir():
         return []
     used = {_path_key(part["drawing_pdf_path"]) for part in parts}
-    orphans = []
-    for path in drawings_dir.rglob("*"):
-        if not path.is_file() or path.suffix.casefold() != ".pdf":
-            continue
-        relative = path.relative_to(drawings_dir).as_posix()
-        if _path_key(relative) not in used:
-            orphans.append(relative)
-    return sorted(orphans)
+    # Only the top level is scanned: drawings/ is flat, subfolders are never touched.
+    return sorted(
+        path.name
+        for path in drawings_dir.iterdir()
+        if path.is_file()
+        and path.suffix.casefold() == ".pdf"
+        and _path_key(path.name) not in used
+    )
 
 
 def remove_orphan_drawings(
