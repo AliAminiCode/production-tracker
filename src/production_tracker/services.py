@@ -325,20 +325,21 @@ def _check_part_conflicts(others: list, code: str, path: str) -> None:
 
 
 def _check_new_part(
-    conn: sqlite3.Connection, code: str, name: str, drawing_pdf_path: str
-) -> tuple[str, str, str]:
-    """Clean and check the fields of a new part; return (code, name, path)."""
+    conn: sqlite3.Connection, code: str, name: str, stored_path: str
+) -> tuple[str, str]:
+    """Clean and check the code and name of a new part; return (code, name).
+
+    stored_path is built by the app from a real PDF file, so it is never empty and
+    only its conflicts with other parts are checked.
+    """
     clean_code = _clean_text(code)
     clean_name = _clean_text(name)
-    clean_path = _clean_text(drawing_pdf_path)
     if not clean_code:
         raise ValidationError("کد قطعه نمی‌تواند خالی باشد.")
     if not clean_name:
         raise ValidationError("نام قطعه نمی‌تواند خالی باشد.")
-    if not clean_path:
-        raise ValidationError("مسیر فایل نقشه نمی‌تواند خالی باشد.")
-    _check_part_conflicts(db.list_parts(conn), clean_code, clean_path)
-    return clean_code, clean_name, clean_path
+    _check_part_conflicts(db.list_parts(conn), clean_code, stored_path)
+    return clean_code, clean_name
 
 
 def update_part(
@@ -532,17 +533,17 @@ def create_part_with_plan(
     """
     source = _check_source_pdf(source_pdf)
     stored_path, needs_copy = _drawing_target(drawings_dir, source)
-    clean_code, clean_name, clean_path = _check_new_part(conn, code, name, stored_path)
+    clean_code, clean_name = _check_new_part(conn, code, name, stored_path)
     _validate_opc_tree(steps)
     _check_plan_stations(conn, steps)
 
     # One transaction: the copy comes last, so if the plan or the copy fails the part
     # is not saved; if an earlier insert fails nothing was copied.
     with conn:
-        part_id = db.insert_part(conn, clean_code, clean_name, clean_path)
+        part_id = db.insert_part(conn, clean_code, clean_name, stored_path)
         _insert_plan_steps(conn, part_id, steps)
         if needs_copy:
-            _copy_drawing(drawings_dir, source, clean_path)
+            _copy_drawing(drawings_dir, source, stored_path)
     return part_id
 
 
@@ -569,12 +570,12 @@ def remove_orphan_drawings(
     """Delete unused PDFs; return (removed count, files that could not be removed)."""
     removed = 0
     failed: list[str] = []
-    for relative in list_orphan_drawings(conn, drawings_dir):
+    for name in list_orphan_drawings(conn, drawings_dir):
         try:
-            (drawings_dir / relative).unlink()
+            (drawings_dir / name).unlink()
         except OSError:
             # Windows refuses to delete a file that is open; it stays for the next run.
-            failed.append(relative)
+            failed.append(name)
         else:
             removed += 1
     return removed, failed
