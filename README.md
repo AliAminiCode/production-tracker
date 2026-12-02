@@ -30,6 +30,8 @@ A desktop app for tracking the production of machine parts, from order to comple
   </tr>
 </table>
 
+Want to see more (editing a part, workstations, operators and the step dialogs)? [Browse all screenshots](https://github.com/AliAminiCode/production-tracker/tree/main/images).
+
 ## Installation
 
 Requires **Windows**, **Python 3.12+** and [uv](https://docs.astral.sh/uv/).

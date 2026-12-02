@@ -30,6 +30,8 @@
   </tr>
 </table>
 
+برای دیدن تصاویر بیشتر (ویرایش قطعه، ایستگاه‌ها، اپراتورها و دیالوگ‌های مرحله) [همه‌ی تصاویر را ببینید](https://github.com/AliAminiCode/production-tracker/tree/main/images).
+
 ## نصب
 
 نیازمند **ویندوز**، **Python 3.12+** و [uv](https://docs.astral.sh/uv/).
