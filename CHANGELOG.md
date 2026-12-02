@@ -1,5 +1,58 @@
 # Changelog
 
+## 1.1.0 (2026-12-02)
+
+### Features
+
+- Add the `create_workstation` service with name normalization for duplicate checks (ab89111)
+- Add the `create_operator` service (5a10f0a)
+- Add the `create_part` service with the one-drawing-per-part rule (4043761)
+- Add the `create_opc_plan` service with tree validation and a single transaction (f656082)
+- Add the `update_workstation` service (816a7e3)
+- Add the `update_operator` service (b39f333)
+- Add the `update_part` service (6b14f50)
+- Add list search helpers to the UI widgets (9feef36)
+- Add the workstations page and group the sidebar into production flow and base definitions (dd11e58)
+- Add the operators page and the sidebar icons (7a04398)
+- Add `create_part_with_plan` to save a part and its plan in one transaction (c80e210)
+- Add the status switch to the tree view and the plan draft helpers (d9da6dc)
+- Add the parts page with a read-only plan tree (68f4b6a)
+- Name the owning part in duplicate messages and accept only `.pdf` drawings (358bbd6)
+- Copy the chosen drawing into `drawings/` when creating a part (aef1d89)
+- Add the `remove_with_descendants` helper for plan drafts (2df8c73)
+- Add part creation with an interactive plan tree (a057740)
+- Remove unused drawing files at startup (2872825)
+
+### Bug Fixes
+
+- Scroll wide plan trees sideways and start at the middle (6da2252)
+- Copy the chosen drawing into `drawings/` when editing a part (a41bb1d)
+
+### Refactors
+
+- Remove `create_part` and `create_opc_plan`, the UI only uses `create_part_with_plan` (26b2d20)
+- Flatten drawings storage: only a file name is stored, never a path (3ac574e)
+- Remove the empty-path check, the path now comes from the picked file (4acb42b)
+
+### Tests
+
+- Cover schema constraints and boundaries (a6a8841)
+- Check `complete_step` error messages and time boundaries (95c8618)
+- Cover order quantity edge cases and default order time (18fb230)
+
+### Documentation
+
+- Add the test guide for the create and edit tests (9f5f16b)
+- Update the test guide for part, plan and widget tests (94f384a)
+- Describe definition data management in the README (912e0cd)
+- Fix the `plan_to_draft` docstring, it only shows a saved plan read-only (c7b87b0)
+- Update the test guide for the new and rewritten tests (a746a49)
+- Describe the drawings cleanup and the flat drawings folder in the README (3863537)
+
+### Chores
+
+- Ignore drawings added through the app (08190e0)
+
 ## 1.0.2 (2026-11-24)
 
 ### Features

@@ -1,6 +1,6 @@
 [project]
 name = "production-tracker"
-version = "0.1.0"
+version = "1.1.0"
 description = "Desktop app for tracking the production steps of machine parts, from order to completion."
 readme = "README.md"
 authors = [
