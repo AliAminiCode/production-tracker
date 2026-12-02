@@ -1,30 +1,18 @@
-"""Parts page: a searchable list of parts, a full-width form to add or edit one.
+"""Parts page: a searchable list of parts and a full-width form to add or edit one.
 
-How it works:
-- `state` (a dict in the closure) holds the loaded parts, their plan steps, the
-  search text, the current mode, the id being edited and the plan draft. The mode is:
-    browse: only the table, at full width (the default)
-    add:    the table is hidden; a full-width panel has the three fields and an
-            interactive plan tree that the user builds step by step
-    edit:   the table is hidden; a full-width panel shows the part's three fields
-            and its saved process plan as a read-only tree
-- `sync_mode()` is the single place that shows the table or the form panel and
-  puts the header button ("add part" or "back to parts"), so the modes cannot
-  drift apart.
-- The plan cannot be edited after it is saved, so the tree of a saved part is
-  display only. In add mode the plan is a draft: a list of steps in the shape that
-  services.create_part_with_plan reads. Clicking a card opens a small popup with
-  three actions: add a child, edit that step's station and description, or delete
-  it with all its children (after a confirmation). Each action opens its own popup.
-  The draft only lives in memory until the save.
-- Both trees are built with the helpers in widgets (plan_to_draft and
-  draft_rows_for_tree) and drawn without status badges, because a plan has no order.
-- The form checks only that the fields are typed. Every other rule (duplicate code
-  or drawing file, unsafe path, a broken plan, unknown id) comes back from services
+Modes (state["mode"]): browse (table only), add (fields and an interactive plan
+draft), edit (code, name, drawing and the saved plan as a read-only tree).
+`sync_mode()` is the single place that shows the table or the form panel.
+
+- Only typing-level checks happen here; every other rule comes back from services
   as a ValidationError and is shown in the banner.
-- The step count in the table is display only: it is counted from the plan lists
-  that services already return.
+- Edit mode never types a path: "replace file" picks a PDF whose full path waits in
+  state["new_pdf"] until services copies it on save.
+- The plan draft lives in memory until the save; a saved plan is display only.
 """
+
+import os
+from pathlib import Path
 
 import flet as ft
 
@@ -40,14 +28,13 @@ MODE_EDIT = "edit"
 ADD_LABEL = "ثبت قطعه"
 SAVE_LABEL = "ذخیره‌ی تغییرات"
 
-# Column span of each field in a 12-column grid. On a window at least as wide as the
-# "xl" breakpoint (1200 px) each of the three fields takes a third of the row, below
-# it each field takes all 12 and the fields stack.
-FIELD_COL = {"xs": 12, "xl": 4}
-
 EDIT_NOTE = (
+    "برای ذخیره‌ی تغییرات روی «ذخیره‌ی تغییرات» بزنید. اگر نمی‌خواهید چیزی "
+    "ذخیره شود، روی «بازگشت به قطعات» بزنید؛ اطلاعات قبلی بدون تغییر می‌ماند. "
+    "برای عوض کردن نقشه، «جایگزینی فایل…» را بزنید و PDF تازه را انتخاب کنید؛ "
+    "با «نمایش PDF فعلی» می‌توانید نقشه‌ی انتخاب‌شده را ببینید. "
     "تغییر کد یا نام قطعه در گزارش‌ها و سفارش‌های قبلی هم دیده می‌شود. "
-    "روند تولید پس از ثبت قابل ویرایش نیست و حذف قطعه ممکن نیست."
+    "روند تولید و حذف قطعه در این صفحه ممکن نیست."
 )
 ADD_NOTE = (
     "روند تولید همراه با قطعه ذخیره می‌شود و پس از ثبت قابل ویرایش نیست. "
@@ -55,12 +42,12 @@ ADD_NOTE = (
     "همان نام آنجا باشد، ثبت انجام نمی‌شود."
 )
 
-# The drawing field means a real file in add mode, a stored relative path in edit mode
 ADD_PATH_LABEL = "فایل نقشه (مسیر کامل فایل PDF) *"
-EDIT_PATH_LABEL = "فایل نقشه (نسبت به پوشه‌ی نقشه‌ها) *"
 ADD_PATH_HINT = "مثلاً C:\\Users\\Ali\\Desktop\\roller.pdf"
-EDIT_PATH_HINT = "مثلاً roller.pdf"
+EDIT_PATH_LABEL = "فایل نقشه‌ی فعلی"
 BROWSE_LABEL = "انتخاب فایل…"
+REPLACE_LABEL = "جایگزینی فایل…"
+SHOW_LABEL = "نمایش PDF فعلی"
 
 
 def _soft_border() -> dict:
@@ -87,6 +74,8 @@ def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
         "plans": {},
         "station_names": {},
         "draft": [],
+        "current_pdf": None,
+        "new_pdf": None,
     }
 
     def load() -> None:
@@ -104,26 +93,29 @@ def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
 
     code_box = w.text_input(ltr=True, hint="مثلاً P-003")
     name_box = w.text_input(hint="مثلاً دسته‌ی نورد")
-    path_box = w.text_input(ltr=True, hint=ADD_PATH_HINT, expand=True)
-    # The click handler is set later (on_browse), after the controls it uses exist
-    browse_button = w.secondary_button(BROWSE_LABEL, None)
     code_field, code_err = w.labeled_field("کد قطعه *", code_box)
     name_field, name_err = w.labeled_field("نام قطعه *", name_box)
-    # rrow puts the box on the right and the button on its left; `editable` is the box
+    # Add mode: the full path of the PDF to copy, typed or picked with the button
+    path_box = w.text_input(ltr=True, hint=ADD_PATH_HINT, expand=True)
+    browse_button = w.secondary_button(BROWSE_LABEL, None)
     path_field, path_err = w.labeled_field(
         ADD_PATH_LABEL, w.rrow([path_box, browse_button]), editable=path_box
     )
-    for field in (code_field, name_field, path_field):
-        field.col = FIELD_COL
+    # Edit mode: the current file name (read only) with its two buttons; the click
+    # handlers are set below, after the functions they use exist
+    current_box = w.text_input(ltr=True, read_only=True)
+    current_field, _current_err = w.labeled_field(EDIT_PATH_LABEL, current_box)
+    replace_button = w.secondary_button(REPLACE_LABEL, None)
+    show_button = w.secondary_button(SHOW_LABEL, None)
     banner = w.banner_slot()
     count_chip = w.neutral_chip("")
     table_slot = ft.Container()
     search_box = w.text_input(hint="جستجوی کد یا نام قطعه", width=320)
-    # Holds the add or edit panel; a Column stretches it to the slot's full width
+    # Holds the add or edit panel
     panel_slot = w.col([], visible=False)
-    # Holds the plan panel of add mode; render_plan() refills it after every change
+    # Plan panel of add mode; render_plan() refills it after every change
     plan_slot = ft.Container()
-    # Holds the "add part" button in browse mode, "back to parts" in the other modes
+    # "Add part" button in browse mode, "back to parts" in the other modes
     action_slot = ft.Container()
 
     # ------------------------------------------------------------ list
@@ -171,20 +163,34 @@ def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
 
     search_box.on_change = w.guard(page, on_search)
 
-    # ------------------------------------------------------------ fields row
+    # ------------------------------------------------------------ edit rows
 
-    def fields_row() -> ft.Control:
-        """The three fields in one row (reversed: ResponsiveRow starts on the left)."""
-        for field in (code_field, name_field, path_field):
-            field.col = FIELD_COL
-        # ResponsiveRow places the first child on the left, so the order is reversed
-        # to keep the code on the right (the page reads right to left)
-        return ft.ResponsiveRow(
-            [path_field, name_field, code_field],
+    def button_slot(button: ft.Control) -> ft.Control:
+        """A button under an empty label line, so it sits level with the text boxes."""
+        button.expand = True
+        return w.col([w.text(" ", theme.FS_LABEL, True), button], spacing=4)
+
+    def edit_rows() -> ft.Control:
+        """Row 1: code, name, replace button. Row 2: current file and its viewer."""
+        replace_slot = button_slot(replace_button)
+        show_slot = button_slot(show_button)
+        code_field.col = {"xs": 3}
+        name_field.col = {"xs": 6}
+        replace_slot.col = {"xs": 3}
+        current_field.col = {"xs": 9}
+        show_slot.col = {"xs": 3}
+        # ResponsiveRow places the first child on the left (the page reads right to left)
+        first = ft.ResponsiveRow(
+            [replace_slot, name_field, code_field],
             spacing=12,
-            run_spacing=14,
             vertical_alignment=ft.CrossAxisAlignment.START,
         )
+        second = ft.ResponsiveRow(
+            [show_slot, current_field],
+            spacing=12,
+            vertical_alignment=ft.CrossAxisAlignment.START,
+        )
+        return w.col([first, second], spacing=14)
 
     # ------------------------------------------------------------ edit panel
 
@@ -207,13 +213,13 @@ def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
         )
 
     def build_edit_panel(part) -> ft.Control:
-        """The full-width panel: three fields, a note, the save button and the tree."""
+        """Edit panel: the rows, a note, the save button and the read-only plan tree."""
         note = w.note_box(EDIT_NOTE)
         note.border = ft.Border.all(1, theme.COLOR_CARD_BORDER)
         form = w.panel(
             "ویرایش قطعه",
             "کد، نام و فایل نقشه‌ی قطعه را به‌روزرسانی کنید.",
-            w.col([banner, fields_row(), note, w.rrow([save_button])], spacing=14),
+            w.col([banner, edit_rows(), note, w.rrow([save_button])], spacing=14),
             trailing=w.neutral_chip("در حال ویرایش"),
         )
         return w.col([form, build_plan_panel(part)], spacing=16)
@@ -495,13 +501,11 @@ def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
         open_step_dialog()
 
     def add_fields_rows() -> ft.Control:
-        """Add mode: code and name in the first row; the drawing path with its
-        browse button in the second. Spans use "xs", so the rows keep their shape."""
+        """Add mode: code and name in row 1; the drawing path and its button in row 2."""
         code_field.col = {"xs": 4}
         name_field.col = {"xs": 8}
         path_field.col = {"xs": 12}
         first = ft.ResponsiveRow(
-            # The first child is shown on the left: name left, code right
             [name_field, code_field],
             spacing=12,
             vertical_alignment=ft.CrossAxisAlignment.START,
@@ -537,9 +541,12 @@ def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
         """Empty the form fields and the draft; the caller sets the mode afterwards."""
         state["editing_id"] = None
         state["draft"] = []
+        state["current_pdf"] = None
+        state["new_pdf"] = None
         code_box.value = ""
         name_box.value = ""
         path_box.value = ""
+        current_box.value = ""
         w.hide_banner(banner)
         w.clear_errors([code_err, name_err, path_err])
 
@@ -547,9 +554,6 @@ def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
         reset_form()
         state["mode"] = MODE_ADD
         save_button.content.value = ADD_LABEL
-        path_field.controls[0].value = ADD_PATH_LABEL
-        path_box.hint_text = ADD_PATH_HINT
-        browse_button.visible = True
         panel_slot.controls = [build_add_panel()]
         sync_mode()
         trace.ok("PARTS.MODE", "add")
@@ -561,12 +565,10 @@ def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
         state["editing_id"] = part["part_id"]
         code_box.value = part["code"]
         name_box.value = part["name"]
-        path_box.value = part["drawing_pdf_path"]
+        state["current_pdf"] = part["drawing_pdf_path"]
+        # Only the file name is shown; the user never sees the stored path
+        current_box.value = state["current_pdf"].replace("\\", "/").split("/")[-1]
         save_button.content.value = SAVE_LABEL
-        path_field.controls[0].value = EDIT_PATH_LABEL
-        path_box.hint_text = EDIT_PATH_HINT
-        # A picked file has a full path, but edit mode stores a relative one
-        browse_button.visible = False
         panel_slot.controls = [build_edit_panel(part)]
         sync_mode()
         trace.ok("PARTS.EDIT", f"part {part['part_id']}")
@@ -585,7 +587,7 @@ def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
         page.update()
 
     async def on_browse(e) -> None:
-        """Open the system file dialog and put the chosen PDF's full path in the box."""
+        """Pick a PDF: add mode fills the path box, edit mode replaces the current file."""
         try:
             files = await ft.FilePicker().pick_files(
                 dialog_title="انتخاب فایل نقشه",
@@ -599,7 +601,12 @@ def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
                     page, "انتخاب فایل فقط در برنامه‌ی دسکتاپ ممکن است.", "error"
                 )
                 return
-            path_box.value = files[0].path
+            if state["mode"] == MODE_ADD:
+                path_box.value = files[0].path
+            else:
+                # Keep the full path for services and show only the name
+                state["new_pdf"] = files[0].path
+                current_box.value = files[0].name
             w.clear_errors([path_err])
             trace.ok("PARTS.PICK_FILE", f"picked {files[0].name}")
             page.update()
@@ -609,6 +616,28 @@ def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
             page.update()
 
     browse_button.on_click = on_browse
+    replace_button.on_click = on_browse
+
+    def on_show_pdf(e) -> None:
+        """Open the chosen new PDF, or else the part's saved drawing, with Windows."""
+        if state["new_pdf"]:
+            pdf_path = Path(state["new_pdf"])
+        else:
+            pdf_path = config.DRAWINGS_DIR / state["current_pdf"]
+        if not pdf_path.is_file():
+            w.show_toast(page, "فایل نقشه‌ی این قطعه پیدا نشد.", "error")
+            return
+        if not hasattr(os, "startfile"):
+            w.show_toast(page, "باز کردن نقشه فقط در ویندوز ممکن است.", "error")
+            return
+        try:
+            os.startfile(pdf_path)
+            trace.ok("PARTS.SHOW_PDF", f"opened {pdf_path.name}")
+        except OSError as error:
+            trace.err("PARTS.SHOW_PDF", error)
+            w.show_toast(page, "باز کردن فایل نقشه ممکن نشد.", "error")
+
+    show_button.on_click = w.guard(page, on_show_pdf)
 
     def on_submit(e) -> None:
         """Check the typing-level problems here; every other rule is in services."""
@@ -624,7 +653,7 @@ def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
         if not name:
             w.show_error(name_err, "نام قطعه را وارد کنید.")
             problems = True
-        if not path:
+        if state["mode"] == MODE_ADD and not path:
             w.show_error(path_err, "فایل نقشه را وارد کنید.")
             problems = True
         if problems:
@@ -638,7 +667,9 @@ def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
                 )
                 message = f"قطعه‌ی «{name}» با روند تولیدش ثبت شد."
             else:
-                services.update_part(conn, editing_id, code, name, path)
+                services.update_part(
+                    conn, config.DRAWINGS_DIR, editing_id, code, name, state["new_pdf"]
+                )
                 message = f"مشخصات قطعه‌ی «{name}» ذخیره شد."
         except services.ValidationError as error:
             # The panel stays open (and the draft is kept) so the user can fix it
@@ -681,7 +712,6 @@ def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
     load()
     render_table()
     sync_mode()  # first fill; the page is not mounted yet, so no update() here
-    # Title on the right, the header button at the far left
     header = w.rrow(
         [
             ft.Container(

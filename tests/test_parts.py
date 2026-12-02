@@ -116,116 +116,6 @@ def test_same_file_with_another_separator_or_case_is_rejected(conn):
     assert _codes(conn) == ["P-100"]
 
 
-# ---------------------------------------------------------------- update_part
-
-
-def test_update_part_saves_stripped_values(seeded):
-    part_id = _part_id(seeded, "P-001")
-
-    services.update_part(seeded, part_id, "  P-009 ", " نام تازه ", " new.pdf ")
-
-    row = seeded.execute("SELECT * FROM parts WHERE part_id = ?", (part_id,)).fetchone()
-    assert row["code"] == "P-009"
-    assert row["name"] == "نام تازه"
-    assert row["drawing_pdf_path"] == "new.pdf"
-
-
-def test_update_does_not_touch_other_parts(seeded):
-    services.update_part(seeded, _part_id(seeded, "P-001"), "P-009", "نام", "new.pdf")
-
-    row = seeded.execute("SELECT * FROM parts WHERE code = 'P-002'").fetchone()
-    assert (row["name"], row["drawing_pdf_path"]) == ("قاب چرخ نورد", "wheel_frame.pdf")
-
-
-def test_update_unknown_part_is_rejected(seeded):
-    with pytest.raises(services.ValidationError):
-        services.update_part(seeded, 999, "P-009", "نام", "new.pdf")
-
-
-@pytest.mark.parametrize(
-    ("code", "name", "path"),
-    [
-        ("", "دسته", "a.pdf"),
-        ("   ", "دسته", "a.pdf"),
-        (None, "دسته", "a.pdf"),
-        ("P-009", "", "a.pdf"),
-        ("P-009", None, "a.pdf"),
-        ("P-009", "دسته", ""),
-        ("P-009", "دسته", None),
-    ],
-)
-def test_update_with_an_empty_field_is_rejected(seeded, code, name, path):
-    part_id = _part_id(seeded, "P-001")
-
-    with pytest.raises(services.ValidationError):
-        services.update_part(seeded, part_id, code, name, path)
-
-    assert "P-001" in _codes(seeded)
-
-
-@pytest.mark.parametrize("path", ["C:\\a.pdf", "/etc/a.pdf", "../a.pdf"])
-def test_update_with_an_unsafe_path_is_rejected(seeded, path):
-    part_id = _part_id(seeded, "P-001")
-
-    with pytest.raises(services.ValidationError):
-        services.update_part(seeded, part_id, "P-009", "نام", path)
-
-    assert "P-001" in _codes(seeded)
-
-
-def test_update_to_another_parts_code_is_rejected(seeded):
-    part_id = _part_id(seeded, "P-001")
-
-    with pytest.raises(services.ValidationError):
-        services.update_part(seeded, part_id, "P-002", "نام", "new.pdf")
-
-    assert "P-001" in _codes(seeded)
-    assert _codes(seeded).count("P-002") == 1
-
-
-@pytest.mark.parametrize("path", ["wheel_frame.pdf", "WHEEL_Frame.PDF"])
-def test_update_to_another_parts_drawing_is_rejected(seeded, path):
-    part_id = _part_id(seeded, "P-001")
-
-    with pytest.raises(services.ValidationError):
-        services.update_part(seeded, part_id, "P-001", "نام", path)
-
-    row = seeded.execute(
-        "SELECT drawing_pdf_path FROM parts WHERE part_id = ?", (part_id,)
-    ).fetchone()
-    assert row["drawing_pdf_path"] == "body_polisher.pdf"
-
-
-def test_update_with_its_own_code_and_drawing_is_accepted(seeded):
-    part_id = _part_id(seeded, "P-001")
-
-    services.update_part(seeded, part_id, "P-001", "نام تازه", "body_polisher.pdf")
-
-    assert _codes(seeded).count("P-001") == 1
-
-
-def test_update_can_change_only_the_drawing_case(seeded):
-    part_id = _part_id(seeded, "P-001")
-
-    services.update_part(
-        seeded, part_id, "P-001", "بدنه‌ی ماشین پولیش", "BODY_polisher.pdf"
-    )
-
-    row = seeded.execute(
-        "SELECT drawing_pdf_path FROM parts WHERE part_id = ?", (part_id,)
-    ).fetchone()
-    assert row["drawing_pdf_path"] == "BODY_polisher.pdf"
-
-
-def test_update_name_to_another_parts_name_is_accepted(seeded):
-    # Part names are not UNIQUE, only codes are.
-    part_id = _part_id(seeded, "P-001")
-
-    services.update_part(seeded, part_id, "P-001", "قاب چرخ نورد", "body_polisher.pdf")
-
-    assert _codes(seeded).count("P-001") == 1
-
-
 # ---------------------------------------------------------------- drawing extension
 
 
@@ -245,30 +135,6 @@ def test_pdf_extension_in_any_case_is_accepted(conn, path):
     services.create_part(conn, "P-100", "دسته", path)
 
     assert _codes(conn) == ["P-100"]
-
-
-@pytest.mark.parametrize("path", ["new", "new.txt", "new.pdf.exe"])
-def test_update_with_a_non_pdf_path_is_rejected(seeded, path):
-    part_id = _part_id(seeded, "P-001")
-
-    with pytest.raises(services.ValidationError):
-        services.update_part(seeded, part_id, "P-001", "نام", path)
-
-    row = seeded.execute(
-        "SELECT drawing_pdf_path FROM parts WHERE part_id = ?", (part_id,)
-    ).fetchone()
-    assert row["drawing_pdf_path"] == "body_polisher.pdf"
-
-
-def test_update_to_a_pdf_in_capital_letters_is_accepted(seeded):
-    part_id = _part_id(seeded, "P-001")
-
-    services.update_part(seeded, part_id, "P-001", "نام", "NEW.PDF")
-
-    row = seeded.execute(
-        "SELECT drawing_pdf_path FROM parts WHERE part_id = ?", (part_id,)
-    ).fetchone()
-    assert row["drawing_pdf_path"] == "NEW.PDF"
 
 
 def test_missing_and_wrong_extension_give_different_messages(conn):
@@ -300,21 +166,257 @@ def test_duplicate_drawing_error_names_the_part_and_its_code(seeded):
     assert "P-001" in message
 
 
-def test_update_duplicate_code_error_names_the_other_part(seeded):
+# ---------------------------------------------------------------- update_part
+# The edit never types a drawing path: without a chosen PDF the part keeps its file,
+# with one the PDF is copied into drawings/ and nothing is renamed or overwritten.
+
+
+def _drawings(tmp_path):
+    """A drawings folder path under tmp_path; it may not exist yet."""
+    return tmp_path / "drawings"
+
+
+def _source_pdf(tmp_path, name="new.pdf", content=b"%PDF-1.4 new"):
+    """A real PDF outside the drawings folder, like a file the user picked."""
+    path = tmp_path / "source" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    return str(path)
+
+
+def _stored_path(conn, part_id):
+    row = conn.execute(
+        "SELECT drawing_pdf_path FROM parts WHERE part_id = ?", (part_id,)
+    ).fetchone()
+    return row["drawing_pdf_path"]
+
+
+def _files(drawings_dir):
+    """Names of everything in the drawings folder (empty if it does not exist)."""
+    if not drawings_dir.exists():
+        return []
+    return sorted(path.name for path in drawings_dir.rglob("*"))
+
+
+def test_update_part_saves_stripped_code_and_name(seeded, tmp_path):
+    part_id = _part_id(seeded, "P-001")
+
+    services.update_part(seeded, _drawings(tmp_path), part_id, "  P-009 ", " نام تازه ")
+
+    row = seeded.execute("SELECT * FROM parts WHERE part_id = ?", (part_id,)).fetchone()
+    assert (row["code"], row["name"]) == ("P-009", "نام تازه")
+
+
+def test_update_without_a_new_file_keeps_the_drawing_and_touches_no_file(
+    seeded, tmp_path
+):
+    part_id = _part_id(seeded, "P-001")
+    drawings = _drawings(tmp_path)
+
+    services.update_part(seeded, drawings, part_id, "P-009", "نام")
+
+    assert _stored_path(seeded, part_id) == "body_polisher.pdf"
+    assert _files(drawings) == []
+
+
+@pytest.mark.parametrize("source", [None, "", "   "])
+def test_update_with_a_blank_file_keeps_the_drawing(seeded, tmp_path, source):
+    part_id = _part_id(seeded, "P-001")
+
+    services.update_part(seeded, _drawings(tmp_path), part_id, "P-009", "نام", source)
+
+    assert _stored_path(seeded, part_id) == "body_polisher.pdf"
+
+
+def test_update_does_not_touch_other_parts(seeded, tmp_path):
+    services.update_part(
+        seeded, _drawings(tmp_path), _part_id(seeded, "P-001"), "P-009", "نام"
+    )
+
+    row = seeded.execute("SELECT * FROM parts WHERE code = 'P-002'").fetchone()
+    assert (row["name"], row["drawing_pdf_path"]) == ("قاب چرخ نورد", "wheel_frame.pdf")
+
+
+def test_update_unknown_part_is_rejected(seeded, tmp_path):
+    with pytest.raises(services.ValidationError):
+        services.update_part(seeded, _drawings(tmp_path), 999, "P-009", "نام")
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        ("", "دسته"),
+        ("   ", "دسته"),
+        (None, "دسته"),
+        ("P-009", ""),
+        ("P-009", "   "),
+        ("P-009", None),
+    ],
+)
+def test_update_with_an_empty_field_is_rejected(seeded, tmp_path, code, name):
+    part_id = _part_id(seeded, "P-001")
+
+    with pytest.raises(services.ValidationError):
+        services.update_part(seeded, _drawings(tmp_path), part_id, code, name)
+
+    assert "P-001" in _codes(seeded)
+
+
+def test_update_to_another_parts_code_is_rejected(seeded, tmp_path):
     part_id = _part_id(seeded, "P-001")
 
     with pytest.raises(services.ValidationError) as error:
-        services.update_part(seeded, part_id, "P-002", "نام", "new.pdf")
+        services.update_part(seeded, _drawings(tmp_path), part_id, "P-002", "نام")
 
     assert "قاب چرخ نورد" in str(error.value)
+    assert "P-001" in _codes(seeded)
+    assert _codes(seeded).count("P-002") == 1
 
 
-def test_update_duplicate_drawing_error_names_the_other_part_and_its_code(seeded):
+def test_update_with_its_own_code_is_accepted(seeded, tmp_path):
     part_id = _part_id(seeded, "P-001")
 
+    services.update_part(seeded, _drawings(tmp_path), part_id, "P-001", "نام تازه")
+
+    assert _codes(seeded).count("P-001") == 1
+
+
+def test_update_name_to_another_parts_name_is_accepted(seeded, tmp_path):
+    # Part names are not UNIQUE, only codes are.
+    part_id = _part_id(seeded, "P-001")
+
+    services.update_part(seeded, _drawings(tmp_path), part_id, "P-001", "قاب چرخ نورد")
+
+    assert _codes(seeded).count("P-001") == 1
+
+
+def test_new_file_is_copied_and_the_part_points_to_it(seeded, tmp_path):
+    part_id = _part_id(seeded, "P-001")
+    drawings = _drawings(tmp_path)
+    source = _source_pdf(tmp_path, content=b"%PDF new content")
+
+    services.update_part(seeded, drawings, part_id, "P-001", "نام", f"  {source}  ")
+
+    assert _stored_path(seeded, part_id) == "new.pdf"
+    assert (drawings / "new.pdf").read_bytes() == b"%PDF new content"
+    assert (tmp_path / "source" / "new.pdf").exists()
+
+
+def test_old_drawing_file_stays_in_the_folder(seeded, tmp_path):
+    part_id = _part_id(seeded, "P-001")
+    drawings = _drawings(tmp_path)
+    drawings.mkdir()
+    (drawings / "body_polisher.pdf").write_bytes(b"%PDF old")
+
+    services.update_part(
+        seeded, drawings, part_id, "P-001", "نام", _source_pdf(tmp_path)
+    )
+
+    assert (drawings / "body_polisher.pdf").read_bytes() == b"%PDF old"
+    assert _files(drawings) == ["body_polisher.pdf", "new.pdf"]
+
+
+def test_file_already_inside_drawings_is_used_without_a_copy(seeded, tmp_path):
+    part_id = _part_id(seeded, "P-001")
+    drawings = _drawings(tmp_path)
+    drawings.mkdir()
+    (drawings / "other.pdf").write_bytes(b"%PDF other")
+
+    services.update_part(
+        seeded, drawings, part_id, "P-001", "نام", str(drawings / "other.pdf")
+    )
+
+    assert _stored_path(seeded, part_id) == "other.pdf"
+    assert _files(drawings) == ["other.pdf"]
+
+
+def test_choosing_its_own_current_file_is_accepted(seeded, tmp_path):
+    part_id = _part_id(seeded, "P-001")
+    drawings = _drawings(tmp_path)
+    drawings.mkdir()
+    (drawings / "body_polisher.pdf").write_bytes(b"%PDF old")
+
+    services.update_part(
+        seeded,
+        drawings,
+        part_id,
+        "P-001",
+        "نام",
+        str(drawings / "body_polisher.pdf"),
+    )
+
+    assert _stored_path(seeded, part_id) == "body_polisher.pdf"
+    assert _files(drawings) == ["body_polisher.pdf"]
+
+
+def test_file_with_a_name_already_in_drawings_is_rejected(seeded, tmp_path):
+    part_id = _part_id(seeded, "P-001")
+    drawings = _drawings(tmp_path)
+    drawings.mkdir()
+    (drawings / "new.pdf").write_bytes(b"%PDF other part")
+    source = _source_pdf(tmp_path, content=b"%PDF new")
+
     with pytest.raises(services.ValidationError) as error:
-        services.update_part(seeded, part_id, "P-001", "نام", "WHEEL_Frame.PDF")
+        services.update_part(seeded, drawings, part_id, "P-009", "نام", source)
+
+    assert "new.pdf" in str(error.value)
+    assert (drawings / "new.pdf").read_bytes() == b"%PDF other part"
+    assert _stored_path(seeded, part_id) == "body_polisher.pdf"
+    assert "P-001" in _codes(seeded)
+
+
+@pytest.mark.parametrize("name", ["wheel_frame.pdf", "WHEEL_Frame.PDF"])
+def test_file_used_by_another_part_is_rejected(seeded, tmp_path, name):
+    # seed part P-002 already uses wheel_frame.pdf (the drawings folder here is empty)
+    part_id = _part_id(seeded, "P-001")
+    drawings = _drawings(tmp_path)
+    source = _source_pdf(tmp_path, name=name)
+
+    with pytest.raises(services.ValidationError) as error:
+        services.update_part(seeded, drawings, part_id, "P-001", "نام", source)
 
     message = str(error.value)
     assert "wheel_frame.pdf" in message
     assert "P-002" in message
+    assert _stored_path(seeded, part_id) == "body_polisher.pdf"
+    assert _files(drawings) == []
+
+
+@pytest.mark.parametrize("which", ["missing", "not_pdf", "no_extension"])
+def test_bad_new_file_is_rejected_and_nothing_changes(seeded, tmp_path, which):
+    part_id = _part_id(seeded, "P-001")
+    drawings = _drawings(tmp_path)
+    (tmp_path / "notes.txt").write_text("not a pdf")
+    sources = {
+        "missing": str(tmp_path / "no_such_file.pdf"),
+        "not_pdf": str(tmp_path / "notes.txt"),
+        "no_extension": str(tmp_path / "drawing"),
+    }
+
+    with pytest.raises(services.ValidationError):
+        services.update_part(seeded, drawings, part_id, "P-009", "نام", sources[which])
+
+    assert _stored_path(seeded, part_id) == "body_polisher.pdf"
+    assert "P-001" in _codes(seeded)
+    assert _files(drawings) == []
+
+
+def test_failed_copy_rolls_the_update_back_and_leaves_no_partial_file(
+    seeded, tmp_path, monkeypatch
+):
+    part_id = _part_id(seeded, "P-001")
+    drawings = _drawings(tmp_path)
+    source = _source_pdf(tmp_path)
+
+    def failing_copy(src, dst):
+        dst.write_bytes(b"%PD")  # a half-written file, then the failure
+        raise OSError("disk full")
+
+    monkeypatch.setattr(services.shutil, "copy2", failing_copy)
+
+    with pytest.raises(services.ValidationError):
+        services.update_part(seeded, drawings, part_id, "P-009", "نام", source)
+
+    assert _stored_path(seeded, part_id) == "body_polisher.pdf"
+    assert "P-001" in _codes(seeded)
+    assert _files(drawings) == []

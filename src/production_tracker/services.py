@@ -372,27 +372,46 @@ def create_part(
 
 
 def update_part(
-    conn: sqlite3.Connection, part_id: int, code: str, name: str, drawing_pdf_path: str
+    conn: sqlite3.Connection,
+    drawings_dir: Path,
+    part_id: int,
+    code: str,
+    name: str,
+    source_pdf: str | None = None,
 ) -> None:
-    """Edit a part; reject an unknown id, bad fields, a duplicate code or file."""
+    """Edit a part; reject an unknown id, empty fields or a duplicate code or file.
+
+    The drawing is not typed: without source_pdf the part keeps its drawing. With
+    source_pdf (a real PDF chosen by the user) the file is copied into drawings_dir
+    under its own name and the part points to it. The old file stays where it is and
+    nothing is ever renamed or overwritten.
+    """
     clean_code = _clean_text(code)
     clean_name = _clean_text(name)
-    clean_path = _clean_text(drawing_pdf_path)
     if not clean_code:
         raise ValidationError("کد قطعه نمی‌تواند خالی باشد.")
     if not clean_name:
         raise ValidationError("نام قطعه نمی‌تواند خالی باشد.")
-    if not clean_path:
-        raise ValidationError("مسیر فایل نقشه نمی‌تواند خالی باشد.")
-    _check_drawing_path(clean_path)
     parts = db.list_parts(conn)
-    if not any(part["part_id"] == part_id for part in parts):
+    current = next((part for part in parts if part["part_id"] == part_id), None)
+    if current is None:
         raise ValidationError("قطعه‌ی انتخاب‌شده وجود ندارد.")
+
+    source = None
+    needs_copy = False
+    stored_path = current["drawing_pdf_path"]
+    if _clean_text(source_pdf):
+        source = _check_source_pdf(source_pdf)
+        stored_path, needs_copy = _drawing_target(drawings_dir, source)
     # The part itself is skipped, so saving its own code or file again is allowed.
     others = [part for part in parts if part["part_id"] != part_id]
-    _check_part_conflicts(others, clean_code, clean_path)
+    _check_part_conflicts(others, clean_code, stored_path)
+
+    # One transaction: the copy comes last, so a failed copy rolls the update back.
     with conn:
-        db.update_part(conn, part_id, clean_code, clean_name, clean_path)
+        db.update_part(conn, part_id, clean_code, clean_name, stored_path)
+        if needs_copy:
+            _copy_drawing(drawings_dir, source, stored_path)
 
 
 def _validate_opc_tree(steps: list[dict]) -> None:
