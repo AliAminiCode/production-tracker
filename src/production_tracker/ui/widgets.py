@@ -106,8 +106,10 @@ def matches_search(query: str | None, value: str) -> bool:
 def plan_to_draft(opc_steps: list[dict]) -> list[dict]:
     """Turn saved plan steps (services.list_opc_steps) into the draft shape.
 
-    The draft is the input of services.create_part_with_plan: parents are named by
-    step_no instead of by the internal step_id.
+    The edit page shows a saved plan read-only through draft_rows_for_tree. In the
+    draft shape parents are named by step_no instead of the internal step_id, the
+    same shape create_part_with_plan takes, so one display path serves both a saved
+    plan and a draft being built.
     """
     step_no_by_id = {step["step_id"]: step["step_no"] for step in opc_steps}
     return [
