@@ -1,3 +1,5 @@
+from datetime import datetime
+
 import pytest
 
 from production_tracker import db, services
@@ -35,6 +37,19 @@ def test_create_order_creates_one_step_per_opc_step(seeded):
     assert len(_order_steps_with_parent(seeded, order_id)) == 4
 
 
+def test_order_time_defaults_to_now(seeded):
+    before = datetime.now().replace(microsecond=0)
+
+    order_id = services.create_order(seeded, _part_id(seeded, "P-001"), 5)
+
+    after = datetime.now()
+    row = seeded.execute(
+        "SELECT ordered_at FROM production_orders WHERE order_id = ?", (order_id,)
+    ).fetchone()
+    ordered_at = datetime.strptime(row["ordered_at"], services.TIME_FORMAT)
+    assert before <= ordered_at <= after
+
+
 @pytest.mark.parametrize("code", ["P-001", "P-002"])
 def test_only_root_step_starts_active(seeded, code):
     order_id = services.create_order(seeded, _part_id(seeded, code), 3, ORDERED_AT)
@@ -50,7 +65,7 @@ def test_only_root_step_starts_active(seeded, code):
 def test_part_without_opc_cannot_be_ordered(seeded):
     bare_part = db.insert_part(seeded, "P-999", "بدون روند", "none.pdf")
 
-    with pytest.raises(services.ValidationError):
+    with pytest.raises(services.ValidationError, match="روند تولید"):
         services.create_order(seeded, bare_part, 1, ORDERED_AT)
 
     assert _count(seeded, "production_orders") == 0
@@ -58,16 +73,34 @@ def test_part_without_opc_cannot_be_ordered(seeded):
 
 @pytest.mark.parametrize("quantity", [0, -3])
 def test_non_positive_quantity_is_rejected(seeded, quantity):
-    with pytest.raises(services.ValidationError):
+    with pytest.raises(services.ValidationError, match="عدد صحیح مثبت"):
         services.create_order(seeded, _part_id(seeded, "P-001"), quantity, ORDERED_AT)
 
     assert _count(seeded, "production_orders") == 0
 
 
+# bool is a subclass of int, so True would pass a plain isinstance check; the service
+# compares the exact type, and this test keeps it that way.
+@pytest.mark.parametrize("quantity", [True, 2.5, "5", None])
+def test_non_integer_quantity_is_rejected(seeded, quantity):
+    with pytest.raises(services.ValidationError, match="عدد صحیح مثبت"):
+        services.create_order(seeded, _part_id(seeded, "P-001"), quantity, ORDERED_AT)
+
+    assert _count(seeded, "production_orders") == 0
+
+
+def test_quantity_of_one_is_accepted(seeded):
+    services.create_order(seeded, _part_id(seeded, "P-001"), 1, ORDERED_AT)
+
+    assert _count(seeded, "production_orders") == 1
+
+
 def test_quantity_above_the_limit_is_rejected(seeded):
     part_id = _part_id(seeded, "P-001")
+    limit_text = services._fa_number(services.MAX_ORDER_QUANTITY)
 
-    with pytest.raises(services.ValidationError):
+    # The message names the limit, so the user knows what to type instead
+    with pytest.raises(services.ValidationError, match=limit_text):
         services.create_order(
             seeded, part_id, services.MAX_ORDER_QUANTITY + 1, ORDERED_AT
         )
@@ -84,7 +117,7 @@ def test_quantity_exactly_at_the_limit_is_accepted(seeded):
 
 
 def test_unknown_part_is_rejected(seeded):
-    with pytest.raises(services.ValidationError):
+    with pytest.raises(services.ValidationError, match="وجود ندارد"):
         services.create_order(seeded, 999, 1, ORDERED_AT)
 
 
