@@ -106,7 +106,7 @@ def test_step_with_two_children_activates_both(seeded):
 def test_locked_step_cannot_be_completed(seeded):
     step_id = _order_step_id(seeded, _new_order(seeded, "P-001"), 2)
 
-    with pytest.raises(services.ValidationError):
+    with pytest.raises(services.ValidationError, match="فعال نیست"):
         _complete(seeded, step_id)
 
     assert _status(seeded, step_id) == db.STATUS_LOCKED
@@ -116,7 +116,7 @@ def test_step_cannot_be_completed_twice(seeded):
     step_id = _order_step_id(seeded, _new_order(seeded, "P-001"), 1)
     _complete(seeded, step_id, output_qty=5)
 
-    with pytest.raises(services.ValidationError):
+    with pytest.raises(services.ValidationError, match="فعال نیست"):
         _complete(seeded, step_id, output_qty=1)
 
     row = seeded.execute(
@@ -125,30 +125,51 @@ def test_step_cannot_be_completed_twice(seeded):
     assert row["output_qty"] == 5
 
 
+# Each case breaks one value and names the part of the Persian message that must appear,
+# so a case cannot pass because some other rule happened to reject first.
 INVALID_VALUES = [
-    pytest.param({"input_qty": 0}, id="zero-input"),
-    pytest.param({"output_qty": 6}, id="output-above-input"),
-    pytest.param({"output_qty": -1}, id="negative-output"),
-    pytest.param({"operator_id": None}, id="no-operator"),
+    pytest.param({"input_qty": 0}, "تعداد ورودی", id="zero-input"),
+    pytest.param({"output_qty": 6}, "تعداد خروجی", id="output-above-input"),
+    pytest.param({"output_qty": -1}, "تعداد خروجی", id="negative-output"),
+    pytest.param({"operator_id": None}, "اپراتور", id="no-operator"),
     pytest.param(
-        {"started_at": OP_END, "finished_at": OP_START}, id="end-before-start"
+        {"started_at": OP_END, "finished_at": OP_START},
+        "قبل از زمان شروع",
+        id="end-before-start",
     ),
     pytest.param(
         {"started_at": "2026-11-07 06:30:00", "finished_at": "2026-11-07 07:00:00"},
+        "قبل از زمان ثبت سفارش",
         id="end-before-order",
     ),
-    pytest.param({"finished_at": "not a time"}, id="invalid-time"),
+    pytest.param({"finished_at": "not a time"}, "زمان پایان معتبر نیست", id="invalid-time"),
 ]
 
 
-@pytest.mark.parametrize("overrides", INVALID_VALUES)
-def test_invalid_values_are_rejected(seeded, overrides):
+@pytest.mark.parametrize(("overrides", "message"), INVALID_VALUES)
+def test_invalid_values_are_rejected(seeded, overrides, message):
     step_id = _order_step_id(seeded, _new_order(seeded, "P-001"), 1)
 
-    with pytest.raises(services.ValidationError):
+    with pytest.raises(services.ValidationError, match=message):
         _complete(seeded, step_id, **overrides)
 
     assert _status(seeded, step_id) == db.STATUS_ACTIVE
+
+
+def test_finish_exactly_at_start_is_accepted(seeded):
+    step_id = _order_step_id(seeded, _new_order(seeded, "P-001"), 1)
+
+    _complete(seeded, step_id, started_at=OP_END, finished_at=OP_END)
+
+    assert _status(seeded, step_id) == db.STATUS_DONE
+
+
+def test_finish_exactly_at_order_time_is_accepted(seeded):
+    step_id = _order_step_id(seeded, _new_order(seeded, "P-001"), 1)
+
+    _complete(seeded, step_id, started_at=ORDERED_AT, finished_at=ORDERED_AT)
+
+    assert _status(seeded, step_id) == db.STATUS_DONE
 
 
 def test_start_before_parent_finish_is_rejected(seeded):
@@ -156,7 +177,7 @@ def test_start_before_parent_finish_is_rejected(seeded):
     _complete(seeded, _order_step_id(seeded, order_id, 1))  # finishes at 10:00
     step_id = _order_step_id(seeded, order_id, 2)
 
-    with pytest.raises(services.ValidationError):
+    with pytest.raises(services.ValidationError, match="قبلی"):
         _complete(seeded, step_id, started_at="2026-11-07 09:30:00")
 
     assert _status(seeded, step_id) == db.STATUS_ACTIVE
@@ -173,7 +194,7 @@ def test_start_exactly_at_parent_finish_is_accepted(seeded):
 
 
 def test_unknown_order_step_is_rejected(seeded):
-    with pytest.raises(services.ValidationError):
+    with pytest.raises(services.ValidationError, match="وجود ندارد"):
         _complete(seeded, 999)
 
 
