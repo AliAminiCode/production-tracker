@@ -360,17 +360,6 @@ def _check_new_part(
     return clean_code, clean_name, clean_path
 
 
-def create_part(
-    conn: sqlite3.Connection, code: str, name: str, drawing_pdf_path: str
-) -> int:
-    """Create a part and return its id; reject bad fields, a duplicate code or file."""
-    clean_code, clean_name, clean_path = _check_new_part(
-        conn, code, name, drawing_pdf_path
-    )
-    with conn:
-        return db.insert_part(conn, clean_code, clean_name, clean_path)
-
-
 def update_part(
     conn: sqlite3.Connection,
     drawings_dir: Path,
@@ -499,20 +488,6 @@ def _insert_plan_steps(
             step["step_no"],
             _clean_text(step["description"]),
         )
-
-
-def create_opc_plan(conn: sqlite3.Connection, part_id: int, steps: list[dict]) -> None:
-    """Save the whole process plan of a part at once; only for a part without one."""
-    _validate_opc_tree(steps)
-    if db.get_part(conn, part_id) is None:
-        raise ValidationError("قطعه‌ی انتخاب‌شده وجود ندارد.")
-    if db.get_opc_steps(conn, part_id):
-        raise ValidationError("برای این قطعه قبلاً روند تولید ثبت شده است.")
-    _check_plan_stations(conn, steps)
-
-    # One transaction: if any insert fails, no step of the plan is saved.
-    with conn:
-        _insert_plan_steps(conn, part_id, steps)
 
 
 def _check_source_pdf(source_pdf: str) -> Path:

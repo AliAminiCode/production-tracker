@@ -11,166 +11,6 @@ def _part_id(conn, code):
     return next(p["part_id"] for p in db.list_parts(conn) if p["code"] == code)
 
 
-def test_create_part_saves_stripped_values_and_returns_its_id(conn):
-    part_id = services.create_part(conn, "  P-100 ", " دسته‌ی نورد ", " roller.pdf ")
-
-    row = conn.execute("SELECT * FROM parts WHERE part_id = ?", (part_id,)).fetchone()
-    assert row["code"] == "P-100"
-    assert row["name"] == "دسته‌ی نورد"
-    assert row["drawing_pdf_path"] == "roller.pdf"
-
-
-@pytest.mark.parametrize(
-    ("code", "name", "path"),
-    [
-        ("", "دسته", "a.pdf"),
-        ("   ", "دسته", "a.pdf"),
-        (None, "دسته", "a.pdf"),
-        ("P-100", "", "a.pdf"),
-        ("P-100", "   ", "a.pdf"),
-        ("P-100", None, "a.pdf"),
-        ("P-100", "دسته", ""),
-        ("P-100", "دسته", "   "),
-        ("P-100", "دسته", None),
-    ],
-)
-def test_empty_field_is_rejected(conn, code, name, path):
-    with pytest.raises(services.ValidationError):
-        services.create_part(conn, code, name, path)
-
-    assert _codes(conn) == []
-
-
-def test_duplicate_code_is_rejected(seeded):
-    with pytest.raises(services.ValidationError):
-        services.create_part(seeded, "P-001", "نام دیگر", "other.pdf")
-
-    assert _codes(seeded).count("P-001") == 1
-
-
-def test_duplicate_code_with_extra_spaces_is_rejected(seeded):
-    with pytest.raises(services.ValidationError):
-        services.create_part(seeded, "  P-001 ", "نام دیگر", "other.pdf")
-
-
-def test_different_code_is_accepted(seeded):
-    services.create_part(seeded, "P-003", "دسته", "handle.pdf")
-
-    assert "P-003" in _codes(seeded)
-
-
-def test_same_name_with_a_different_code_is_accepted(seeded):
-    # Part names are not UNIQUE in the schema, only codes are.
-    services.create_part(seeded, "P-003", "بدنه‌ی ماشین پولیش", "handle.pdf")
-
-    assert "P-003" in _codes(seeded)
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        "C:\\drawings\\a.pdf",
-        "/etc/a.pdf",
-        "\\a.pdf",
-        "../a.pdf",
-        "sub/../../a.pdf",
-        "..\\a.pdf",
-    ],
-)
-def test_unsafe_drawing_path_is_rejected(conn, path):
-    with pytest.raises(services.ValidationError):
-        services.create_part(conn, "P-100", "دسته", path)
-
-    assert _codes(conn) == []
-
-
-@pytest.mark.parametrize(
-    "path",
-    ["a.pdf", "sub/a.pdf", "sub\\a.pdf", "my..file.pdf"],
-)
-def test_safe_relative_drawing_path_is_accepted(conn, path):
-    # "my..file.pdf" has ".." inside a name, which is not a ".." path part.
-    services.create_part(conn, "P-100", "دسته", path)
-
-    assert _codes(conn) == ["P-100"]
-
-
-@pytest.mark.parametrize(
-    "path",
-    ["body_polisher.pdf", "BODY_Polisher.PDF", "./body_polisher.pdf"],
-)
-def test_drawing_file_used_by_another_part_is_rejected(seeded, path):
-    # seed part P-001 already uses body_polisher.pdf
-    with pytest.raises(services.ValidationError):
-        services.create_part(seeded, "P-003", "دسته", path)
-
-    assert "P-003" not in _codes(seeded)
-
-
-def test_same_file_with_another_separator_or_case_is_rejected(conn):
-    services.create_part(conn, "P-100", "دسته", "sub/a.pdf")
-
-    with pytest.raises(services.ValidationError):
-        services.create_part(conn, "P-101", "دسته‌ی دوم", "SUB\\A.pdf")
-
-    assert _codes(conn) == ["P-100"]
-
-
-# ---------------------------------------------------------------- drawing extension
-
-
-@pytest.mark.parametrize(
-    "path",
-    ["drawing", "drawing.", ".pdf", "a.txt", "a.pdf.exe", "sub.pdf/drawing"],
-)
-def test_drawing_path_without_a_pdf_extension_is_rejected(conn, path):
-    with pytest.raises(services.ValidationError):
-        services.create_part(conn, "P-100", "دسته", path)
-
-    assert _codes(conn) == []
-
-
-@pytest.mark.parametrize("path", ["a.pdf", "A.PDF", "sub/my.drawing.pdf"])
-def test_pdf_extension_in_any_case_is_accepted(conn, path):
-    services.create_part(conn, "P-100", "دسته", path)
-
-    assert _codes(conn) == ["P-100"]
-
-
-def test_missing_and_wrong_extension_give_different_messages(conn):
-    with pytest.raises(services.ValidationError) as no_extension:
-        services.create_part(conn, "P-100", "دسته", "drawing")
-    with pytest.raises(services.ValidationError) as wrong_extension:
-        services.create_part(conn, "P-100", "دسته", "drawing.txt")
-
-    assert "پسوند داشته باشد" in str(no_extension.value)
-    assert ".txt" in str(wrong_extension.value)
-
-
-# ---------------------------------------------------------------- error messages
-
-
-def test_duplicate_code_error_names_the_part_that_uses_it(seeded):
-    with pytest.raises(services.ValidationError) as error:
-        services.create_part(seeded, "P-001", "نام دیگر", "other.pdf")
-
-    assert "بدنه‌ی ماشین پولیش" in str(error.value)
-
-
-def test_duplicate_drawing_error_names_the_part_and_its_code(seeded):
-    with pytest.raises(services.ValidationError) as error:
-        services.create_part(seeded, "P-003", "دسته", "BODY_Polisher.PDF")
-
-    message = str(error.value)
-    assert "body_polisher.pdf" in message
-    assert "P-001" in message
-
-
-# ---------------------------------------------------------------- update_part
-# The edit never types a drawing path: without a chosen PDF the part keeps its file,
-# with one the PDF is copied into drawings/ and nothing is renamed or overwritten.
-
-
 def _drawings(tmp_path):
     """A drawings folder path under tmp_path; it may not exist yet."""
     return tmp_path / "drawings"
@@ -196,6 +36,117 @@ def _files(drawings_dir):
     if not drawings_dir.exists():
         return []
     return sorted(path.name for path in drawings_dir.rglob("*"))
+
+
+def _steps():
+    """The smallest valid plan: one root step at workstation 1 of the seed."""
+    return [
+        {
+            "step_no": 1,
+            "workstation_id": 1,
+            "parent_step_no": None,
+            "description": "برش",
+        }
+    ]
+
+
+def _create(conn, tmp_path, code="P-100", name="دسته", source=None):
+    """Create a part through create_part_with_plan with a real source PDF."""
+    if source is None:
+        source = _source_pdf(tmp_path)
+    return services.create_part_with_plan(
+        conn, _drawings(tmp_path), code, name, source, _steps()
+    )
+
+
+# ---------------------------------------------------------------- create
+
+
+def test_create_saves_stripped_code_and_name_and_returns_its_id(seeded, tmp_path):
+    part_id = _create(seeded, tmp_path, "  P-100 ", " دسته‌ی نورد ")
+
+    row = seeded.execute("SELECT * FROM parts WHERE part_id = ?", (part_id,)).fetchone()
+    assert (row["code"], row["name"]) == ("P-100", "دسته‌ی نورد")
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        ("", "دسته"),
+        ("   ", "دسته"),
+        (None, "دسته"),
+        ("P-100", ""),
+        ("P-100", "   "),
+        ("P-100", None),
+    ],
+)
+def test_empty_code_or_name_is_rejected(seeded, tmp_path, code, name):
+    with pytest.raises(services.ValidationError):
+        _create(seeded, tmp_path, code, name)
+
+    assert _codes(seeded) == ["P-001", "P-002"]
+    assert _files(_drawings(tmp_path)) == []
+
+
+def test_duplicate_code_is_rejected(seeded, tmp_path):
+    with pytest.raises(services.ValidationError):
+        _create(seeded, tmp_path, "P-001", "نام دیگر")
+
+    assert _codes(seeded).count("P-001") == 1
+
+
+def test_duplicate_code_with_extra_spaces_is_rejected(seeded, tmp_path):
+    with pytest.raises(services.ValidationError):
+        _create(seeded, tmp_path, "  P-001 ", "نام دیگر")
+
+    assert _codes(seeded).count("P-001") == 1
+
+
+def test_same_name_with_a_different_code_is_accepted(seeded, tmp_path):
+    # Part names are not UNIQUE in the schema, only codes are.
+    _create(seeded, tmp_path, "P-003", "بدنه‌ی ماشین پولیش")
+
+    assert "P-003" in _codes(seeded)
+
+
+@pytest.mark.parametrize("name", ["a.pdf", "A.PDF", "my.drawing.pdf"])
+def test_pdf_extension_in_any_case_is_accepted(seeded, tmp_path, name):
+    part_id = _create(seeded, tmp_path, source=_source_pdf(tmp_path, name=name))
+
+    assert _stored_path(seeded, part_id) == name
+
+
+def test_missing_and_wrong_extension_give_different_messages(seeded, tmp_path):
+    with pytest.raises(services.ValidationError) as no_extension:
+        _create(seeded, tmp_path, source=str(tmp_path / "drawing"))
+    with pytest.raises(services.ValidationError) as wrong_extension:
+        _create(seeded, tmp_path, source=str(tmp_path / "drawing.txt"))
+
+    assert "پسوند داشته باشد" in str(no_extension.value)
+    assert ".txt" in str(wrong_extension.value)
+
+
+def test_duplicate_code_error_names_the_part_that_uses_it(seeded, tmp_path):
+    with pytest.raises(services.ValidationError) as error:
+        _create(seeded, tmp_path, "P-001", "نام دیگر")
+
+    assert "بدنه‌ی ماشین پولیش" in str(error.value)
+
+
+def test_duplicate_drawing_error_names_the_part_and_its_code(seeded, tmp_path):
+    source = _source_pdf(tmp_path, name="BODY_Polisher.PDF")
+
+    with pytest.raises(services.ValidationError) as error:
+        _create(seeded, tmp_path, "P-003", source=source)
+
+    message = str(error.value)
+    assert "body_polisher.pdf" in message
+    assert "P-001" in message
+
+
+# ---------------------------------------------------------------- update_part
+# The edit never types a drawing path: without a chosen PDF the part keeps its file,
+# with one the PDF is copied into drawings/ and nothing is renamed or overwritten.
 
 
 def test_update_part_saves_stripped_code_and_name(seeded, tmp_path):

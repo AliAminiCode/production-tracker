@@ -2,8 +2,7 @@
 
 Sections:
 1. Tree shape: the pure check _validate_opc_tree, no database needed.
-2. create_opc_plan: saving a whole plan in one transaction.
-3. create_part_with_plan: saving a new part and its plan in one transaction.
+2. create_part_with_plan: saving a new part and its plan in one transaction.
 """
 
 import pytest
@@ -26,14 +25,6 @@ def _chain():
 
 def _tree():
     return [_step(1, None), _step(2, 1), _step(3, 2), _step(4, 2)]
-
-
-def _part_id(conn, code):
-    return next(p["part_id"] for p in db.list_parts(conn) if p["code"] == code)
-
-
-def _new_part(conn):
-    return services.create_part(conn, "P-100", "دسته‌ی نورد", "roller.pdf")
 
 
 def _saved_steps(conn, part_id):
@@ -141,130 +132,12 @@ def test_cycle_detached_from_the_root_is_rejected():
         services._validate_opc_tree(steps)
 
 
-# ---------------------------------------------------------------- create_opc_plan
-
-
-def test_chain_is_saved_with_parents_linked(seeded):
-    part_id = _new_part(seeded)
-
-    services.create_opc_plan(seeded, part_id, _chain())
-
-    saved = _saved_steps(seeded, part_id)
-    assert saved[1]["parent_step_id"] is None
-    assert saved[2]["parent_step_id"] == saved[1]["step_id"]
-    assert saved[3]["parent_step_id"] == saved[2]["step_id"]
-
-
-def test_tree_branches_both_point_to_their_parent(seeded):
-    part_id = _new_part(seeded)
-
-    services.create_opc_plan(seeded, part_id, _tree())
-
-    saved = _saved_steps(seeded, part_id)
-    assert saved[3]["parent_step_id"] == saved[2]["step_id"]
-    assert saved[4]["parent_step_id"] == saved[2]["step_id"]
-
-
-def test_steps_listed_in_any_order_are_saved_correctly(seeded):
-    part_id = _new_part(seeded)
-
-    services.create_opc_plan(seeded, part_id, list(reversed(_tree())))
-
-    saved = _saved_steps(seeded, part_id)
-    assert saved[1]["parent_step_id"] is None
-    assert saved[4]["parent_step_id"] == saved[2]["step_id"]
-
-
-def test_description_and_station_are_saved(seeded):
-    part_id = _new_part(seeded)
-    steps = [_step(1, None, "  برش ورق ")]
-    steps[0]["workstation_id"] = 3
-
-    services.create_opc_plan(seeded, part_id, steps)
-
-    row = _saved_steps(seeded, part_id)[1]
-    assert (row["description"], row["workstation_id"]) == ("برش ورق", 3)
-
-
-def test_part_with_a_saved_plan_can_be_ordered(seeded):
-    part_id = _new_part(seeded)
-    services.create_opc_plan(seeded, part_id, _tree())
-
-    order_id = services.create_order(seeded, part_id, 5)
-
-    statuses = [row["status"] for row in services.get_order_trace(seeded, order_id)]
-    assert statuses == [
-        db.STATUS_ACTIVE,
-        db.STATUS_LOCKED,
-        db.STATUS_LOCKED,
-        db.STATUS_LOCKED,
-    ]
-
-
-def test_unknown_part_is_rejected_for_a_plan(seeded):
-    with pytest.raises(services.ValidationError):
-        services.create_opc_plan(seeded, 999, _chain())
-
-
-def test_part_that_already_has_a_plan_is_rejected(seeded):
-    part_id = _part_id(seeded, "P-001")
-
-    with pytest.raises(services.ValidationError):
-        services.create_opc_plan(seeded, part_id, _chain())
-
-    assert len(db.get_opc_steps(seeded, part_id)) == 4
-
-
-def test_second_plan_for_the_same_part_is_rejected(seeded):
-    part_id = _new_part(seeded)
-    services.create_opc_plan(seeded, part_id, _chain())
-
-    with pytest.raises(services.ValidationError):
-        services.create_opc_plan(seeded, part_id, _tree())
-
-    assert len(db.get_opc_steps(seeded, part_id)) == 3
-
-
-def test_unknown_workstation_is_rejected_and_nothing_is_saved(seeded):
-    part_id = _new_part(seeded)
-    steps = _chain()
-    steps[2]["workstation_id"] = 999
-
-    with pytest.raises(services.ValidationError):
-        services.create_opc_plan(seeded, part_id, steps)
-
-    assert db.get_opc_steps(seeded, part_id) == []
-
-
-def test_broken_tree_is_rejected_and_nothing_is_saved(seeded):
-    part_id = _new_part(seeded)
-
-    with pytest.raises(services.ValidationError):
-        services.create_opc_plan(seeded, part_id, [_step(1, None), _step(2, None)])
-
-    assert db.get_opc_steps(seeded, part_id) == []
-
-
-def test_failure_midway_leaves_no_partial_plan(seeded, monkeypatch):
-    part_id = _new_part(seeded)
-    original = db.insert_opc_step
-    calls = {"count": 0}
-
-    def failing_insert(*args, **kwargs):
-        calls["count"] += 1
-        if calls["count"] == 3:
-            raise RuntimeError("simulated failure")
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(db, "insert_opc_step", failing_insert)
-
-    with pytest.raises(RuntimeError):
-        services.create_opc_plan(seeded, part_id, _chain())
-
-    assert db.get_opc_steps(seeded, part_id) == []
-
-
 # ---------------------------------------------------------------- create_part_with_plan
+# create_part_with_plan(conn, drawings_dir, code, name, source_pdf, steps) saves a part,
+# its plan and its drawing together. source_pdf is a real PDF chosen by the user: it is
+# copied into the drawings folder and only the relative path is stored. The "nothing is
+# saved" tests compare a _snapshot before and after the rejected call. The rules of the
+# part fields (code, name, extension messages) are tested in test_parts.py.
 
 
 def test_part_is_saved_with_stripped_values_and_the_file_name_only(seeded, tmp_path):
@@ -304,6 +177,33 @@ def test_part_with_plan_links_steps_to_their_parents(seeded, tmp_path):
     assert saved[2]["parent_step_id"] == saved[1]["step_id"]
     assert saved[3]["parent_step_id"] == saved[2]["step_id"]
     assert saved[4]["parent_step_id"] == saved[2]["step_id"]
+
+
+def test_steps_listed_in_any_order_are_saved_correctly(seeded, tmp_path):
+    part_id = services.create_part_with_plan(
+        seeded,
+        tmp_path / "drawings",
+        "P-003",
+        "دسته",
+        _source_pdf(tmp_path),
+        list(reversed(_tree())),
+    )
+
+    saved = _saved_steps(seeded, part_id)
+    assert saved[1]["parent_step_id"] is None
+    assert saved[4]["parent_step_id"] == saved[2]["step_id"]
+
+
+def test_description_and_station_are_saved(seeded, tmp_path):
+    steps = [_step(1, None, "  برش ورق ")]
+    steps[0]["workstation_id"] = 3
+
+    part_id = services.create_part_with_plan(
+        seeded, tmp_path / "drawings", "P-003", "دسته", _source_pdf(tmp_path), steps
+    )
+
+    row = _saved_steps(seeded, part_id)[1]
+    assert (row["description"], row["workstation_id"]) == ("برش ورق", 3)
 
 
 def test_part_with_a_root_only_plan_is_accepted(seeded, tmp_path):
@@ -391,18 +291,6 @@ def test_bad_source_file_is_rejected_and_nothing_is_saved(seeded, tmp_path, whic
         services.create_part_with_plan(
             seeded, drawings, "P-003", "دسته", sources[which], _tree()
         )
-
-    assert _snapshot(seeded, drawings) == before
-
-
-@pytest.mark.parametrize(("code", "name"), [("", "دسته"), ("P-003", "   ")])
-def test_bad_part_field_is_rejected_and_nothing_is_saved(seeded, tmp_path, code, name):
-    drawings = tmp_path / "drawings"
-    source = _source_pdf(tmp_path)
-    before = _snapshot(seeded, drawings)
-
-    with pytest.raises(services.ValidationError):
-        services.create_part_with_plan(seeded, drawings, code, name, source, _tree())
 
     assert _snapshot(seeded, drawings) == before
 
