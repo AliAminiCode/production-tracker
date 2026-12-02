@@ -1,0 +1,117 @@
+from pathlib import Path
+
+from production_tracker import db, services
+
+
+def _drawings(tmp_path):
+    return tmp_path / "drawings"
+
+
+def _touch(drawings, relative, content=b"%PDF"):
+    """Create a file inside the drawings folder (and its subfolders)."""
+    path = drawings / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    return path
+
+
+def test_unused_pdf_is_listed_and_used_ones_are_not(seeded, tmp_path):
+    drawings = _drawings(tmp_path)
+    _touch(drawings, "body_polisher.pdf")  # used by P-001
+    _touch(drawings, "wheel_frame.pdf")  # used by P-002
+    _touch(drawings, "old.pdf")
+
+    assert services.list_orphan_drawings(seeded, drawings) == ["old.pdf"]
+
+
+def test_comparison_ignores_letter_case(seeded, tmp_path):
+    drawings = _drawings(tmp_path)
+    _touch(drawings, "BODY_Polisher.PDF")
+
+    assert services.list_orphan_drawings(seeded, drawings) == []
+
+
+def test_file_in_a_subfolder_is_listed_with_a_slash_path(seeded, tmp_path):
+    drawings = _drawings(tmp_path)
+    _touch(drawings, "sub/old.pdf")
+
+    assert services.list_orphan_drawings(seeded, drawings) == ["sub/old.pdf"]
+
+
+def test_subfolder_file_used_by_a_part_is_not_listed(seeded, tmp_path):
+    drawings = _drawings(tmp_path)
+    db.insert_part(seeded, "P-009", "نام", "sub/a.pdf")
+    _touch(drawings, "sub/a.pdf")
+
+    assert services.list_orphan_drawings(seeded, drawings) == []
+
+
+def test_non_pdf_files_are_ignored(seeded, tmp_path):
+    drawings = _drawings(tmp_path)
+    _touch(drawings, "notes.txt")
+
+    assert services.list_orphan_drawings(seeded, drawings) == []
+
+
+def test_missing_drawings_folder_gives_an_empty_list(seeded, tmp_path):
+    assert services.list_orphan_drawings(seeded, _drawings(tmp_path)) == []
+
+
+def test_database_without_parts_lists_nothing(conn, tmp_path):
+    drawings = _drawings(tmp_path)
+    _touch(drawings, "old.pdf")
+
+    assert services.list_orphan_drawings(conn, drawings) == []
+
+
+def test_orphans_are_sorted(seeded, tmp_path):
+    drawings = _drawings(tmp_path)
+    _touch(drawings, "b.pdf")
+    _touch(drawings, "a.pdf")
+
+    assert services.list_orphan_drawings(seeded, drawings) == ["a.pdf", "b.pdf"]
+
+
+def test_remove_deletes_only_unused_files(seeded, tmp_path):
+    drawings = _drawings(tmp_path)
+    _touch(drawings, "body_polisher.pdf")
+    _touch(drawings, "old.pdf")
+    _touch(drawings, "notes.txt")
+
+    result = services.remove_orphan_drawings(seeded, drawings)
+
+    assert result == (1, [])
+    assert sorted(p.name for p in drawings.iterdir()) == [
+        "body_polisher.pdf",
+        "notes.txt",
+    ]
+
+
+def test_remove_with_nothing_unused_changes_nothing(seeded, tmp_path):
+    drawings = _drawings(tmp_path)
+    _touch(drawings, "body_polisher.pdf")
+
+    assert services.remove_orphan_drawings(seeded, drawings) == (0, [])
+    assert (drawings / "body_polisher.pdf").exists()
+
+
+def test_a_locked_file_is_reported_and_the_others_are_still_removed(
+    seeded, tmp_path, monkeypatch
+):
+    drawings = _drawings(tmp_path)
+    _touch(drawings, "locked.pdf")
+    _touch(drawings, "free.pdf")
+    original = Path.unlink
+
+    def fake_unlink(self, *args, **kwargs):
+        if self.name == "locked.pdf":
+            raise PermissionError("file is in use")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", fake_unlink)
+
+    result = services.remove_orphan_drawings(seeded, drawings)
+
+    assert result == (1, ["locked.pdf"])
+    assert (drawings / "locked.pdf").exists()
+    assert not (drawings / "free.pdf").exists()

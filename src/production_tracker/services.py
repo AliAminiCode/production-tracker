@@ -588,6 +588,40 @@ def create_part_with_plan(
     return part_id
 
 
+def list_orphan_drawings(conn: sqlite3.Connection, drawings_dir: Path) -> list[str]:
+    """Return the PDFs in drawings_dir (relative, with '/') that no part uses."""
+    parts = db.list_parts(conn)
+    # An empty or damaged database must never make every file look unused.
+    if not parts or not drawings_dir.is_dir():
+        return []
+    used = {_path_key(part["drawing_pdf_path"]) for part in parts}
+    orphans = []
+    for path in drawings_dir.rglob("*"):
+        if not path.is_file() or path.suffix.casefold() != ".pdf":
+            continue
+        relative = path.relative_to(drawings_dir).as_posix()
+        if _path_key(relative) not in used:
+            orphans.append(relative)
+    return sorted(orphans)
+
+
+def remove_orphan_drawings(
+    conn: sqlite3.Connection, drawings_dir: Path
+) -> tuple[int, list[str]]:
+    """Delete unused PDFs; return (removed count, files that could not be removed)."""
+    removed = 0
+    failed: list[str] = []
+    for relative in list_orphan_drawings(conn, drawings_dir):
+        try:
+            (drawings_dir / relative).unlink()
+        except OSError:
+            # Windows refuses to delete a file that is open; it stays for the next run.
+            failed.append(relative)
+        else:
+            removed += 1
+    return removed, failed
+
+
 def list_parts(conn: sqlite3.Connection) -> list[Part]:
     """Parts for the order form."""
     return [Part(**row) for row in db.list_parts(conn)]
