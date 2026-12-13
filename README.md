@@ -66,16 +66,18 @@ The folder is managed by the app: every time the app starts, PDFs directly insid
 
 ## Architecture
 
-The code has three layers. Only `db.py` contains SQL.
+The code has three layers, plus a client between the UI and the core. Only `db.py` contains SQL.
 
 ```mermaid
 flowchart LR
-    ui["ui/ (Flet pages)"] --> services["services.py<br/>rules and transactions"]
+    ui["ui/ (Flet pages)"] --> client["client.py<br/>LocalClient"]
+    client --> services["services.py<br/>rules and transactions"]
     services --> db["db.py<br/>all SQL"]
     db --> sqlite[("SQLite")]
 ```
 
-- **`ui/`** handles display and input only. It calls `services` and never imports `db`.
+- **`ui/`** handles display and input only. It talks to a client object and never imports `services` or `db`.
+- **`client.py`** is the one door between the UI and the core. `LocalClient` calls `services` in the same process and holds the database connection and the drawings folder, so pages never see them. Each method has the name and parameters of its `services` function. A network client could replace it later without changing the pages.
 - **`services.py`** validates input, raises `ValidationError` with a Persian message, and owns the transactions (`with conn:`), including the drawing copy of `create_part_with_plan` and `update_part`. It also finds and removes unused drawing files. It returns plain `dict` rows declared as `TypedDict`s, so the UI never depends on `sqlite3.Row`.
 - **`db.py`** holds every query. Queries are parameterized and `PRAGMA foreign_keys = ON` is set on every connection.
 
@@ -120,6 +122,7 @@ Key constraints: one root step per part (partial unique index), a `done` step mu
 - **A part and its plan are saved together.** One transaction writes the part and all its steps, then copies the PDF last; a failed copy rolls everything back, so a part without a plan cannot appear.
 - **The app owns the drawings folder.** It is flat and every PDF in it belongs to a part, so unused files are cleaned at start. The old file of a replaced drawing becomes unused and is removed at the next start; nothing is ever renamed or overwritten.
 - **No delete, no plan editing.** Definition data is referenced by orders (`ON DELETE RESTRICT`), so deleting would break history. Editing a saved plan would break existing orders; plan versioning is the proper fix and is out of scope.
+- **The UI talks to a client, not to the core.** Pages call `LocalClient` methods that mirror the `services` functions, so the core can later be reached over a network without rewriting the pages.
 - **No ORM.** There are few tables and the SQL and transactions stay explicit and easy to explain.
 
 ## Jalali dates
@@ -135,6 +138,7 @@ production-tracker/
 │  ├─ config.py        # reads config.toml and builds paths
 │  ├─ db.py            # connection and all SQL
 │  ├─ services.py      # business rules, transactions, drawings cleanup
+│  ├─ client.py        # the one door between the UI and the core (LocalClient)
 │  ├─ schema.sql       # tables, constraints, indexes
 │  ├─ seed.py          # creates the database with sample data
 │  └─ ui/              # Flet pages
@@ -159,7 +163,7 @@ production-tracker/
 
 ## Testing
 
-`pytest` runs against an in-memory database created from `schema.sql`. It covers the schema constraints, order creation, finishing a step (validation, unlocking children, filling `completed_at`, rollback on failure), both reports, the step trace, adding and editing workstations, operators and parts, the process plan rules, saving a part with its plan and drawing and replacing a drawing (including rollback), the cleanup of unused drawing files, the seed data, the tree layout and rendering, and the UI display helpers (digits, typed input, list search, Jalali time display, plan draft).
+`pytest` runs against an in-memory database created from `schema.sql`. It covers the schema constraints, order creation, finishing a step (validation, unlocking children, filling `completed_at`, rollback on failure), both reports, the step trace, adding and editing workstations, operators and parts, the process plan rules, saving a part with its plan and drawing and replacing a drawing (including rollback), the cleanup of unused drawing files, the seed data, the client layer, the tree layout and rendering, and the UI display helpers (digits, typed input, list search, Jalali time display, plan draft).
 
 ```bash
 uv run pytest
@@ -167,7 +171,7 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
-For the shape of the test suite and a table of what every test checks, see the [test guide](tests/README.md).
+For the shape of the test suite, its fixtures and conventions, see the [test guide](tests/README.md).
 
 ## Not included yet
 
