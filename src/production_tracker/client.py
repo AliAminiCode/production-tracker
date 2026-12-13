@@ -2,12 +2,14 @@
 
 How it works:
 - A page talks only to a client object. It never imports services and never sees
-  the database connection or the drawings folder.
+  the database connection.
 - LocalClient calls services in this same process. A later HttpClient can offer the
   same methods over the network, so the pages will not need to change.
 - Each method has the name and parameters of its services function, without `conn`
   and `drawings_dir` (the client already holds them). tests/test_client.py checks this.
 - ValidationError is re-exported, so a page can catch it without importing services.
+- Known gap until v2.0.0: the parts and operator pages still read the drawings
+  folder from config to open a PDF with Windows (os.startfile).
 """
 
 import sqlite3
@@ -51,3 +53,21 @@ class LocalClient:
 
     def list_opc_steps(self, part_id: int) -> list[services.OpcStep]:
         return services.list_opc_steps(self._conn, part_id)
+
+    def create_part_with_plan(
+        self, code: str, name: str, source_pdf: str, steps: list[dict]
+    ) -> int:
+        return services.create_part_with_plan(
+            self._conn, self._drawings_dir, code, name, source_pdf, steps
+        )
+
+    def update_part(
+        self,
+        part_id: int,
+        code: str,
+        name: str,
+        source_pdf: str | None = None,
+    ) -> None:
+        services.update_part(
+            self._conn, self._drawings_dir, part_id, code, name, source_pdf
+        )

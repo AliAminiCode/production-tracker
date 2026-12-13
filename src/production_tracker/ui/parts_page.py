@@ -4,11 +4,13 @@ Modes (state["mode"]): browse (table only), add (fields and an interactive plan
 draft), edit (code, name, drawing and the saved plan as a read-only tree).
 `sync_mode()` is the single place that shows the table or the form panel.
 
-- Only typing-level checks happen here; every other rule comes back from services
+- Only typing-level checks happen here; every other rule comes back from the client
   as a ValidationError and is shown in the banner.
 - Edit mode never types a path: "replace file" picks a PDF whose full path waits in
-  state["new_pdf"] until services copies it on save.
+  state["new_pdf"] until the core copies it on save.
 - The plan draft lives in memory until the save; a saved plan is display only.
+- Until v2.0.0 the page still opens PDFs with Windows (os.startfile) and picks files
+  with FilePicker; both only work when the app runs on the same machine.
 """
 
 import os
@@ -17,6 +19,7 @@ from pathlib import Path
 import flet as ft
 
 from production_tracker import config
+from production_tracker.client import ValidationError
 from production_tracker.ui import theme, trace
 from production_tracker.ui import widgets as w
 from production_tracker.ui.tree_view import build_tree_view
@@ -64,8 +67,8 @@ def _soft_border() -> dict:
     }
 
 
-def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
-    """Build the parts page; `services` is the production_tracker.services module."""
+def build_parts_page(page: ft.Page, api) -> ft.Control:
+    """Build the parts page; `api` is a production_tracker.client object."""
     state = {
         "mode": MODE_BROWSE,
         "editing_id": None,
@@ -80,13 +83,13 @@ def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
 
     def load() -> None:
         """Read the parts, the plan steps of each and the station names."""
-        state["parts"] = services.list_parts(conn)
+        state["parts"] = api.list_parts()
         state["plans"] = {
-            part["part_id"]: services.list_opc_steps(conn, part["part_id"])
+            part["part_id"]: api.list_opc_steps(part["part_id"])
             for part in state["parts"]
         }
         state["station_names"] = {
-            ws["workstation_id"]: ws["name"] for ws in services.list_workstations(conn)
+            ws["workstation_id"]: ws["name"] for ws in api.list_workstations()
         }
 
     # ------------------------------------------------------------ controls
@@ -391,7 +394,7 @@ def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
         desc_field, desc_err = w.labeled_field("شرح کار", desc_box)
 
         def on_confirm(e) -> None:
-            """Check the typing-level problems; services checks the whole plan later."""
+            """Check the typing-level problems; the core checks the whole plan later."""
             w.clear_errors([station_err, desc_err])
             description = (desc_box.value or "").strip()
             problems = False
@@ -604,7 +607,7 @@ def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
             if state["mode"] == MODE_ADD:
                 path_box.value = files[0].path
             else:
-                # Keep the full path for services and show only the name
+                # Keep the full path for the core and show only the name
                 state["new_pdf"] = files[0].path
                 current_box.value = files[0].name
             w.clear_errors([path_err])
@@ -640,7 +643,7 @@ def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
     show_button.on_click = w.guard(page, on_show_pdf)
 
     def on_submit(e) -> None:
-        """Check the typing-level problems here; every other rule is in services."""
+        """Check the typing-level problems here; every other rule is in the core."""
         w.hide_banner(banner)
         w.clear_errors([code_err, name_err, path_err])
         code = (code_box.value or "").strip()
@@ -662,16 +665,12 @@ def build_parts_page(page: ft.Page, services, conn) -> ft.Control:
         editing_id = state["editing_id"]
         try:
             if state["mode"] == MODE_ADD:
-                services.create_part_with_plan(
-                    conn, config.DRAWINGS_DIR, code, name, path, state["draft"]
-                )
+                api.create_part_with_plan(code, name, path, state["draft"])
                 message = f"قطعه‌ی «{name}» با روند تولیدش ثبت شد."
             else:
-                services.update_part(
-                    conn, config.DRAWINGS_DIR, editing_id, code, name, state["new_pdf"]
-                )
+                api.update_part(editing_id, code, name, state["new_pdf"])
                 message = f"مشخصات قطعه‌ی «{name}» ذخیره شد."
-        except services.ValidationError as error:
+        except ValidationError as error:
             # The panel stays open (and the draft is kept) so the user can fix it
             trace.warn("PARTS.SUBMIT", str(error))
             w.show_banner(banner, str(error), "error")
