@@ -1,3 +1,5 @@
+"""Tests of services.get_multi_ordered_parts (report F4)."""
+
 from production_tracker import db, services
 
 ORDERED_AT = "2026-11-07 08:00:00"

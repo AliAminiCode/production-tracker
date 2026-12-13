@@ -1,3 +1,8 @@
+"""Tests of part rules through create_part_with_plan and update_part.
+
+Covers code, name, drawing file and duplicates. Plan rules are in test_opc_plan.py.
+"""
+
 import pytest
 
 from production_tracker import db, services

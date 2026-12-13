@@ -1,3 +1,5 @@
+"""Tests that a step's expected input is its parent's output (the order quantity for the root)."""
+
 from production_tracker import db, services
 
 ORDERED_AT = "2026-11-07 08:00:00"

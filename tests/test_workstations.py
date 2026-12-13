@@ -1,3 +1,5 @@
+"""Tests of create_workstation and update_workstation: empty, duplicate and normalized names."""
+
 import pytest
 
 from production_tracker import db, services

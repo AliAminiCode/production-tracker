@@ -1,3 +1,9 @@
+"""Tests of services.create_order (F1).
+
+Covers one order step per plan step, only the root starting active, the quantity
+rules and the rollback on failure.
+"""
+
 from datetime import datetime
 
 import pytest

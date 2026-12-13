@@ -1,3 +1,5 @@
+"""Tests of create_operator and update_operator: the (first name, last name) pair is unique."""
+
 import pytest
 
 from production_tracker import db, services

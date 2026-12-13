@@ -1,3 +1,5 @@
+"""Tests of services.get_completed_orders (report F3 list), including delivered quantity."""
+
 from production_tracker import db, services
 
 ORDERED_AT = "2026-11-07 08:00:00"

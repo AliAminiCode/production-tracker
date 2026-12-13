@@ -1,3 +1,5 @@
+"""Tests of services.get_drawing_path (the PDF button), with tmp_path as the drawings folder."""
+
 import pytest
 
 from production_tracker import db, services

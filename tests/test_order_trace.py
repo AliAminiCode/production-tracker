@@ -1,3 +1,5 @@
+"""Tests of services.get_order_trace (report F3 detail)."""
+
 import pytest
 
 from production_tracker import db, services

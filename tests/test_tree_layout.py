@@ -1,4 +1,4 @@
-"""Layout tests for ui.tree_layout.compute_layout; they need no Flet."""
+"""Tests of the pure tree layout (compute_layout): positions and invalid trees."""
 
 from __future__ import annotations
 

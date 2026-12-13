@@ -1,4 +1,4 @@
-"""Renderer tests for ui.tree_view.build_tree_view; they need no Flet page."""
+"""Tests of build_tree_view and the scroll offset helper, without a Flet page."""
 
 from __future__ import annotations
 

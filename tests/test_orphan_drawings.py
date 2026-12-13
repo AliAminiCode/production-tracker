@@ -1,3 +1,8 @@
+"""Tests of the unused-drawings cleanup.
+
+Covers listing and removing PDFs in drawings/ that no part uses, and its safety rules.
+"""
+
 from pathlib import Path
 
 from production_tracker import services

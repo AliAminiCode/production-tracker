@@ -1,3 +1,8 @@
+"""Database constraints tested with raw SQL, without services.
+
+Sections: foreign keys, UNIQUE, orders and steps, done steps.
+"""
+
 import sqlite3
 
 import pytest

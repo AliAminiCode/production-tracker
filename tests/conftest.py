@@ -1,3 +1,5 @@
+"""Shared fixtures: an empty in-memory database (conn) and one with sample definitions (seeded)."""
+
 import pytest
 
 from production_tracker import db, seed

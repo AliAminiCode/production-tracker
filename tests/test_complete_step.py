@@ -1,3 +1,9 @@
+"""Tests of services.complete_step (F2).
+
+Covers the recorded values, unlocking children, the validation rules and time
+boundaries, filling completed_at and the rollbacks.
+"""
+
 import pytest
 
 from production_tracker import db, services
