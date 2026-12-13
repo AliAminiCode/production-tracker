@@ -142,7 +142,9 @@ INVALID_VALUES = [
         "قبل از زمان ثبت سفارش",
         id="end-before-order",
     ),
-    pytest.param({"finished_at": "not a time"}, "زمان پایان معتبر نیست", id="invalid-time"),
+    pytest.param(
+        {"finished_at": "not a time"}, "زمان پایان معتبر نیست", id="invalid-time"
+    ),
 ]
 
 
