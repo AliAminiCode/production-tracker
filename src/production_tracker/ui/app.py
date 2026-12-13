@@ -8,6 +8,8 @@ How it works:
   which builds that page from scratch (so data is always fresh and old banners
   disappear) and puts it in the content area.
 - The pages receive `(page, services, conn)` and never touch sqlite themselves.
+  Pages in MIGRATED_PAGES receive `(page, api)` instead, where `api` is a LocalClient
+  (see client.py); the pages move over one by one and MIGRATED_PAGES then goes away.
 """
 
 import sqlite3
@@ -15,6 +17,7 @@ import sqlite3
 import flet as ft
 
 from production_tracker import config, services
+from production_tracker.client import LocalClient
 from production_tracker.ui import theme, trace
 from production_tracker.ui import widgets as w
 from production_tracker.ui.operator_page import build_operator_page
@@ -77,6 +80,9 @@ NAV_GROUPS = [
 # Flat list, so show() can find a page builder by its key
 NAV_ITEMS = [item for _group, items in NAV_GROUPS for item in items]
 
+# Temporary: pages already moved to the client; the last migration step removes this
+MIGRATED_PAGES = {"workstations"}
+
 
 def _build_brand() -> ft.Control:
     """Logo mark + app title + subtitle; shown at the top of the sidebar."""
@@ -119,6 +125,7 @@ def main(page: ft.Page, conn: sqlite3.Connection) -> None:
     page.window.min_height = 700
     page.window.icon = str(config.ASSETS_DIR / "app_icon.ico")
 
+    api = LocalClient(conn, config.DRAWINGS_DIR)
     content = ft.Container(expand=True, bgcolor=theme.COLOR_APP_BG, padding=24)
     nav_boxes: dict[str, tuple[ft.Container, ft.Icon, ft.Text]] = {}
 
@@ -131,7 +138,10 @@ def main(page: ft.Page, conn: sqlite3.Connection) -> None:
             glyph.color = color
             label.color = color
         builder = next(b for k, _, _, b in NAV_ITEMS if k == key)
-        content.content = builder(page, services, conn)
+        if key in MIGRATED_PAGES:
+            content.content = builder(page, api)
+        else:
+            content.content = builder(page, services, conn)
         page.update()
         trace.ok("APP.NAV", f"opened page '{key}'")
 

@@ -12,13 +12,14 @@ How it works:
 - Only the table body is rebuilt on search and after saving; the search box and the
   name box are built once, so typing never loses focus.
 - The form checks only that the name is typed. Duplicate or unknown names come back
-  from services as a ValidationError and are shown in the banner.
-- The OPC step count is display only: it is counted from the lists that services
-  already return (parts and their plan steps).
+  from the client as a ValidationError and are shown in the banner.
+- The OPC step count is display only: it is counted from the lists that the client
+  already returns (parts and their plan steps).
 """
 
 import flet as ft
 
+from production_tracker.client import ValidationError
 from production_tracker.ui import theme, trace
 from production_tracker.ui import widgets as w
 
@@ -50,8 +51,8 @@ FORM_TEXTS = {
 LIST_FORM_RATIO = {MODE_ADD: (4, 2), MODE_EDIT: (4, 2)}
 
 
-def build_workstations_page(page: ft.Page, services, conn) -> ft.Control:
-    """Build the workstations page; `services` is the production_tracker.services module."""
+def build_workstations_page(page: ft.Page, api) -> ft.Control:
+    """Build the workstations page; `api` is a production_tracker.client object."""
     state = {
         "mode": MODE_BROWSE,
         "editing_id": None,
@@ -62,10 +63,10 @@ def build_workstations_page(page: ft.Page, services, conn) -> ft.Control:
 
     def load() -> None:
         """Read stations and count the plan steps that use each one."""
-        state["stations"] = services.list_workstations(conn)
+        state["stations"] = api.list_workstations()
         counts: dict[int, int] = {}
-        for part in services.list_parts(conn):
-            for step in services.list_opc_steps(conn, part["part_id"]):
+        for part in api.list_parts():
+            for step in api.list_opc_steps(part["part_id"]):
                 station_id = step["workstation_id"]
                 counts[station_id] = counts.get(station_id, 0) + 1
         state["step_counts"] = counts
@@ -186,7 +187,7 @@ def build_workstations_page(page: ft.Page, services, conn) -> ft.Control:
         page.update()
 
     def on_submit(e) -> None:
-        """Check the typing-level problem here; every other rule is in services."""
+        """Check the typing-level problem here; every other rule is in the core."""
         w.hide_banner(banner)
         w.clear_errors([name_err])
         name = (name_box.value or "").strip()
@@ -197,12 +198,12 @@ def build_workstations_page(page: ft.Page, services, conn) -> ft.Control:
         editing_id = state["editing_id"]
         try:
             if editing_id is None:
-                services.create_workstation(conn, name)
+                api.create_workstation(name)
                 message = f"ایستگاه «{name}» ثبت شد."
             else:
-                services.update_workstation(conn, editing_id, name)
+                api.update_workstation(editing_id, name)
                 message = f"نام ایستگاه به «{name}» تغییر کرد."
-        except services.ValidationError as error:
+        except ValidationError as error:
             # The panel stays open so the user can fix the name
             trace.warn("WORKSTATIONS.SUBMIT", str(error))
             w.show_banner(banner, str(error), "error")

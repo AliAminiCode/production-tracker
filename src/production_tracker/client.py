@@ -1,0 +1,42 @@
+"""The one door between the UI and the core (services and the database).
+
+How it works:
+- A page talks only to a client object. It never imports services and never sees
+  the database connection or the drawings folder.
+- LocalClient calls services in this same process. A later HttpClient can offer the
+  same methods over the network, so the pages will not need to change.
+- Each method has the name and parameters of its services function, without `conn`
+  and `drawings_dir` (the client already holds them). tests/test_client.py checks this.
+- ValidationError is re-exported, so a page can catch it without importing services.
+"""
+
+import sqlite3
+from pathlib import Path
+
+from production_tracker import services
+from production_tracker.services import ValidationError
+
+__all__ = ["LocalClient", "ValidationError"]
+
+
+class LocalClient:
+    """Runs every request in this process, on one connection."""
+
+    def __init__(self, conn: sqlite3.Connection, drawings_dir: Path) -> None:
+        self._conn = conn
+        self._drawings_dir = drawings_dir
+
+    def list_workstations(self) -> list[services.Workstation]:
+        return services.list_workstations(self._conn)
+
+    def create_workstation(self, name: str) -> int:
+        return services.create_workstation(self._conn, name)
+
+    def update_workstation(self, workstation_id: int, name: str) -> None:
+        services.update_workstation(self._conn, workstation_id, name)
+
+    def list_parts(self) -> list[services.Part]:
+        return services.list_parts(self._conn)
+
+    def list_opc_steps(self, part_id: int) -> list[services.OpcStep]:
+        return services.list_opc_steps(self._conn, part_id)
