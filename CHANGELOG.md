@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.2.0 (2026-12-14)
+
+### Refactors
+
+- Add `LocalClient` and move the workstations page to it (4391bae)
+- Move the operators page to the client (08807de)
+- Move the parts page to the client (cada065)
+- Move the orders page to the client (c4e8b02)
+- Move the reports page to the client (19d4bbd)
+- Move the operator page to the client (13e404d)
+- Remove the migrated pages switch from the app shell (651f3f4)
+
+### Tests
+
+- Add module docstrings to test files (dcea57b)
+
+### Documentation
+
+- Add the MIT license (6e8c464)
+- Shrink the test guide to structure and conventions (97ecaa4)
+- Add the CI status badge to the READMEs (4ffa795)
+- Describe the client layer in the READMEs and test guide (da860e1)
+
+### Chores
+
+- Add the CI workflow for lint, format check and tests (568d0fe)
+
 ## 1.1.0 (2026-12-02)
 
 ### Features
