@@ -8,8 +8,9 @@ How it works:
 - Each method has the name and parameters of its services function, without `conn`
   and `drawings_dir` (the client already holds them). tests/test_client.py checks this.
 - ValidationError is re-exported, so a page can catch it without importing services.
-- Known gap until v2.0.0: the parts and operator pages still read the drawings
-  folder from config to open a PDF with Windows (os.startfile).
+- Known gaps until v2.0.0: get_drawing_path returns a path on this machine, and the
+  parts page still reads the drawings folder from config to open a PDF with Windows
+  (os.startfile). Both only work when the app and the core run on the same machine.
 """
 
 import sqlite3
@@ -79,6 +80,28 @@ class LocalClient:
 
     def list_active_steps(self, workstation_id: int) -> list[services.ActiveStep]:
         return services.list_active_steps(self._conn, workstation_id)
+
+    def complete_step(
+        self,
+        order_step_id: int,
+        input_qty: int,
+        output_qty: int,
+        started_at: str,
+        finished_at: str,
+        operator_id: int | None,
+    ) -> None:
+        services.complete_step(
+            self._conn,
+            order_step_id,
+            input_qty,
+            output_qty,
+            started_at,
+            finished_at,
+            operator_id,
+        )
+
+    def get_drawing_path(self, order_step_id: int) -> Path:
+        return services.get_drawing_path(self._conn, self._drawings_dir, order_step_id)
 
     def get_completed_orders(self) -> list[services.CompletedOrder]:
         return services.get_completed_orders(self._conn)

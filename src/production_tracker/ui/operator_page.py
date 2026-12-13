@@ -2,14 +2,16 @@
 
 How it works:
 - `state` (a dict in the closure) remembers the selected station and job.
-- `refresh()` re-reads the active jobs from services and rebuilds the job list, the
+- `refresh()` re-reads the active jobs from the client and rebuilds the job list, the
   detail panel and the station dropdown (with its "N کار" counts). Every action that
   changes data (select, save) ends with refresh() + page.update().
 - The form is rebuilt from scratch for each selected job, so saving a step simply
   clears it by selecting nothing.
 - The operator never types the input quantity: it is the output of the previous step
-  (the order quantity for the first step), read from services as `expected_input_qty`,
-  shown in the job summary and sent to services as `input_qty`.
+  (the order quantity for the first step), read from the client as `expected_input_qty`,
+  shown in the job summary and sent to the core as `input_qty`.
+- Until v2.0.0 the drawing button opens the PDF with Windows (os.startfile), which only
+  works when the app and the core run on the same machine.
 """
 
 import os
@@ -19,7 +21,7 @@ import flet as ft
 import flet.canvas as cv
 from persian_datepicker import PersianDatePicker
 
-from production_tracker import config
+from production_tracker.client import ValidationError
 from production_tracker.ui import theme, trace
 from production_tracker.ui import widgets as w
 
@@ -89,8 +91,8 @@ def _datetime_field(page: ft.Page, label: str):
     """Persian date button + HH:MM box; return (field, read, error_box).
 
     The picker only returns a Jalali date, so the time is typed in a separate box.
-    `read()` combines both into the Gregorian 'YYYY-MM-DD HH:MM:SS' text that services
-    expect, or returns (None, Persian message) when the date or the time is missing.
+    `read()` combines both into the Gregorian 'YYYY-MM-DD HH:MM:SS' text that the core
+    expects, or returns (None, Persian message) when the date or the time is missing.
     """
     picked = {"date": None}  # Gregorian datetime.date chosen in the picker
     picker = PersianDatePicker()
@@ -169,9 +171,9 @@ def _check_output_qty(raw: str | None, input_qty: int) -> tuple[int | None, str 
     return value, None
 
 
-def _completion_message(services, conn, job) -> str:
+def _completion_message(api, job) -> str:
     """Build the success text: which steps were unlocked, or that the order is done."""
-    rows = services.get_order_trace(conn, job["order_id"])
+    rows = api.get_order_trace(job["order_id"])
     base = (
         f"مرحله‌ی {w.to_persian_digits(job['step_no'])} از سفارش "
         f"{w.to_persian_digits(job['order_id'])} ثبت شد."
@@ -243,10 +245,10 @@ def _job_card(job, station_name: str, selected: bool, on_click) -> ft.Container:
     )
 
 
-def build_operator_page(page: ft.Page, services, conn) -> ft.Control:
-    """Build the operator page; `services` is the production_tracker.services module."""
-    operators = services.list_operators(conn)
-    workstations = services.list_workstations(conn)
+def build_operator_page(page: ft.Page, api) -> ft.Control:
+    """Build the operator page; `api` is a production_tracker.client object."""
+    operators = api.list_operators()
+    workstations = api.list_workstations()
     names = {ws["workstation_id"]: ws["name"] for ws in workstations}
     page_head = w.page_title(
         "محیط اپراتور",
@@ -266,7 +268,7 @@ def build_operator_page(page: ft.Page, services, conn) -> ft.Control:
         (
             ws["workstation_id"]
             for ws in workstations
-            if services.list_active_steps(conn, ws["workstation_id"])
+            if api.list_active_steps(ws["workstation_id"])
         ),
         workstations[0]["workstation_id"],
     )
@@ -315,17 +317,15 @@ def build_operator_page(page: ft.Page, services, conn) -> ft.Control:
         )
 
         def on_drawing(e) -> None:
-            """Ask services for the PDF path, then open it with Windows."""
+            """Ask the client for the PDF path, then open it with Windows."""
             try:
-                path = services.get_drawing_path(
-                    conn, config.DRAWINGS_DIR, job["order_step_id"]
-                )
+                path = api.get_drawing_path(job["order_step_id"])
                 if hasattr(os, "startfile"):
                     os.startfile(path)
                     trace.ok("OPERATOR.DRAWING", f"opened {path.name}")
                 else:
                     w.show_toast(page, "باز کردن نقشه فقط در ویندوز ممکن است.", "error")
-            except services.ValidationError as error:
+            except ValidationError as error:
                 trace.warn("OPERATOR.DRAWING", str(error))
                 w.show_toast(page, str(error), "error")
             except OSError as error:
@@ -333,7 +333,7 @@ def build_operator_page(page: ft.Page, services, conn) -> ft.Control:
                 w.show_toast(page, "باز کردن فایل نقشه ممکن نشد.", "error")
 
         def on_submit(e) -> None:
-            """Check the typing-level problems here; business rules go to services."""
+            """Check the typing-level problems here; business rules go to the core."""
             w.clear_errors(errors)
             # Input quantity is not typed: it is the previous step's output shown above
             qty_in = input_qty
@@ -366,8 +366,7 @@ def build_operator_page(page: ft.Page, services, conn) -> ft.Control:
             page.update()
             saved = False
             try:
-                services.complete_step(
-                    conn,
+                api.complete_step(
                     job["order_step_id"],
                     qty_in,
                     qty_out,
@@ -381,14 +380,14 @@ def build_operator_page(page: ft.Page, services, conn) -> ft.Control:
                     f"order_step {job['order_step_id']} completed "
                     f"(in={qty_in}, out={qty_out}, operator={operator_id})",
                 )
-            except services.ValidationError as error:
+            except ValidationError as error:
                 trace.warn("OPERATOR.SUBMIT", str(error))
                 w.show_toast(page, str(error), "error")
             finally:
                 submit_button.disabled = False
                 submit_button.content.value = SUBMIT_LABEL
             if saved:
-                message = _completion_message(services, conn, job)
+                message = _completion_message(api, job)
                 state["job_id"] = None
                 refresh()
                 w.show_toast(page, message)
@@ -507,10 +506,10 @@ def build_operator_page(page: ft.Page, services, conn) -> ft.Control:
         page.update()
 
     def count_of(ws) -> int:
-        return len(services.list_active_steps(conn, ws["workstation_id"]))
+        return len(api.list_active_steps(ws["workstation_id"]))
 
     def refresh() -> None:
-        """Reload jobs and counts from services and rebuild the changing parts."""
+        """Reload jobs and counts from the client and rebuild the changing parts."""
         station_id = state["station_id"]
         station_box.options = w.dropdown_options(
             [
@@ -523,7 +522,7 @@ def build_operator_page(page: ft.Page, services, conn) -> ft.Control:
         )
         station_box.value = str(station_id)
 
-        jobs = services.list_active_steps(conn, station_id)
+        jobs = api.list_active_steps(station_id)
         selected = next(
             (j for j in jobs if j["order_step_id"] == state["job_id"]), None
         )
