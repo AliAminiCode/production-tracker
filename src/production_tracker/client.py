@@ -71,3 +71,11 @@ class LocalClient:
         services.update_part(
             self._conn, self._drawings_dir, part_id, code, name, source_pdf
         )
+
+    def create_order(
+        self, part_id: int, quantity: int, ordered_at: str | None = None
+    ) -> int:
+        return services.create_order(self._conn, part_id, quantity, ordered_at)
+
+    def list_active_steps(self, workstation_id: int) -> list[services.ActiveStep]:
+        return services.list_active_steps(self._conn, workstation_id)

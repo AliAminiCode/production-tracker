@@ -3,7 +3,7 @@
 How it works:
 - The form checks only typing-level problems (nothing chosen, quantity not a number).
   Everything else (quantity above the limit, part without a process plan, ...) comes
-  back from services as a ValidationError and is shown in the banner at the top of
+  back from the client as a ValidationError and is shown in the banner at the top of
   the form.
 - The page is rebuilt every time the user navigates to it, so an old success banner
   disappears automatically when the user leaves and comes back.
@@ -16,6 +16,7 @@ How it works:
 import flet as ft
 import flet.canvas as cv
 
+from production_tracker.client import ValidationError
 from production_tracker.ui import theme, trace
 from production_tracker.ui import widgets as w
 
@@ -182,12 +183,10 @@ def _part_preview(part, steps, station_names: dict[int, str]) -> ft.Control:
     return w.col([card, w.note_box(ROOT_STEP_NOTE)], spacing=12)
 
 
-def build_orders_page(page: ft.Page, services, conn) -> ft.Control:
-    """Build the order registration page."""
-    parts = {str(p["part_id"]): p for p in services.list_parts(conn)}
-    station_names = {
-        ws["workstation_id"]: ws["name"] for ws in services.list_workstations(conn)
-    }
+def build_orders_page(page: ft.Page, api) -> ft.Control:
+    """Build the order registration page; `api` is a production_tracker.client object."""
+    parts = {str(p["part_id"]): p for p in api.list_parts()}
+    station_names = {ws["workstation_id"]: ws["name"] for ws in api.list_workstations()}
 
     banner = w.banner_slot()
     part_box = w.dropdown(
@@ -207,7 +206,7 @@ def build_orders_page(page: ft.Page, services, conn) -> ft.Control:
         if part is None:
             preview_slot.content = _preview_placeholder()
         else:
-            steps = services.list_opc_steps(conn, part["part_id"])
+            steps = api.list_opc_steps(part["part_id"])
             preview_slot.content = _part_preview(part, steps, station_names)
             trace.ok("ORDER.SELECT_PART", f"{part['code']}: {len(steps)} step(s)")
         page.update()
@@ -225,8 +224,8 @@ def build_orders_page(page: ft.Page, services, conn) -> ft.Control:
 
     def station_of_new_order(order_id: int) -> str:
         """Find the station where the new order's first step is active."""
-        for station in services.list_workstations(conn):
-            rows = services.list_active_steps(conn, station["workstation_id"])
+        for station in api.list_workstations():
+            rows = api.list_active_steps(station["workstation_id"])
             if any(row["order_id"] == order_id for row in rows):
                 return station["name"]
         return "—"
@@ -250,8 +249,8 @@ def build_orders_page(page: ft.Page, services, conn) -> ft.Control:
 
         part = parts[part_box.value]
         try:
-            order_id = services.create_order(conn, part["part_id"], quantity)
-        except services.ValidationError as error:
+            order_id = api.create_order(part["part_id"], quantity)
+        except ValidationError as error:
             trace.warn("ORDER.SUBMIT", f"{part['code']}: {error}")
             w.show_banner(banner, str(error), "error")
             w.show_toast(page, "سفارش ایجاد نشد.", "error")
