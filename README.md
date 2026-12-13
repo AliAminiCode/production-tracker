@@ -1,6 +1,9 @@
 # Production Tracker
 
-🇬🇧 English · [🇮🇷 فارسی](README.fa.md)
+<p>
+  <a href="https://github.com/AliAminiCode/production-tracker/actions/workflows/ci.yml?query=branch%3Amain"><img align="right" src="https://github.com/AliAminiCode/production-tracker/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  🇬🇧 English · <a href="README.fa.md">🇮🇷 فارسی</a>
+</p>
 
 A desktop app for tracking the production of machine parts, from order to completion. Every part has a fixed process plan (OPC) made of steps arranged as a tree. A production order creates one job per step, each operator records the quantities and times of the job at their workstation, and finishing a step unlocks the next one. Built with Python, [Flet](https://flet.dev) and SQLite, with a Persian (RTL) interface.
 

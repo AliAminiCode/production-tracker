@@ -1,6 +1,9 @@
 # ردیاب تولید (Production Tracker)
 
-[🇬🇧 English](README.md) · 🇮🇷 فارسی
+<p>
+  <a href="https://github.com/AliAminiCode/production-tracker/actions/workflows/ci.yml?query=branch%3Amain"><img align="right" src="https://github.com/AliAminiCode/production-tracker/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="README.md">🇬🇧 English</a> · 🇮🇷 فارسی
+</p>
 
 یک برنامه‌ی دسکتاپ برای ردیابی تولید قطعات ماشین‌آلات، از ثبت سفارش تا تکمیل آن. هر قطعه یک روند تولید ثابت (OPC) دارد که از مرحله‌هایی با ساختار درختی ساخته شده است. با ثبت یک سفارش تولید، برای هر مرحله یک کار ساخته می‌شود، اپراتور هر ایستگاه تعداد و زمان‌های کار خودش را ثبت می‌کند و با پایان یک مرحله، مرحله‌ی بعد باز می‌شود. ساخته‌شده با Python، [Flet](https://flet.dev) و SQLite، با رابط کاربری فارسی (راست‌به‌چپ).
 
