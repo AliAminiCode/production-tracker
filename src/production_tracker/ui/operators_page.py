@@ -12,11 +12,13 @@ How it works:
 - Only the table body is rebuilt on search and after saving; the search box and the
   two name boxes are built once, so typing never loses focus.
 - The form checks only that both names are typed. A duplicate full name or an
-  unknown id comes back from services as a ValidationError and is shown in the banner.
+  unknown id comes back from the client as a ValidationError and is shown in the
+  banner.
 """
 
 import flet as ft
 
+from production_tracker.client import ValidationError
 from production_tracker.ui import theme, trace
 from production_tracker.ui import widgets as w
 
@@ -50,8 +52,8 @@ FORM_TEXTS = {
 LIST_FORM_RATIO = {MODE_ADD: (3, 2), MODE_EDIT: (3, 2)}
 
 
-def build_operators_page(page: ft.Page, services, conn) -> ft.Control:
-    """Build the operators page; `services` is the production_tracker.services module."""
+def build_operators_page(page: ft.Page, api) -> ft.Control:
+    """Build the operators page; `api` is a production_tracker.client object."""
     state = {
         "mode": MODE_BROWSE,
         "editing_id": None,
@@ -60,8 +62,8 @@ def build_operators_page(page: ft.Page, services, conn) -> ft.Control:
     }
 
     def load() -> None:
-        """Read the operators (services returns them ordered by last name)."""
-        state["operators"] = services.list_operators(conn)
+        """Read the operators (the core returns them ordered by last name)."""
+        state["operators"] = api.list_operators()
 
     # ------------------------------------------------------------ controls
 
@@ -197,7 +199,7 @@ def build_operators_page(page: ft.Page, services, conn) -> ft.Control:
         page.update()
 
     def on_submit(e) -> None:
-        """Check the typing-level problems here; every other rule is in services."""
+        """Check the typing-level problems here; every other rule is in the core."""
         w.hide_banner(banner)
         w.clear_errors([first_err, last_err])
         first_name = (first_box.value or "").strip()
@@ -216,12 +218,12 @@ def build_operators_page(page: ft.Page, services, conn) -> ft.Control:
         full_name = f"{first_name} {last_name}"
         try:
             if editing_id is None:
-                services.create_operator(conn, first_name, last_name)
+                api.create_operator(first_name, last_name)
                 message = f"اپراتور «{full_name}» ثبت شد."
             else:
-                services.update_operator(conn, editing_id, first_name, last_name)
+                api.update_operator(editing_id, first_name, last_name)
                 message = f"مشخصات اپراتور به «{full_name}» تغییر کرد."
-        except services.ValidationError as error:
+        except ValidationError as error:
             # The panel stays open so the user can fix the names
             trace.warn("OPERATORS.SUBMIT", str(error))
             w.show_banner(banner, str(error), "error")

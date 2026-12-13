@@ -35,6 +35,17 @@ class LocalClient:
     def update_workstation(self, workstation_id: int, name: str) -> None:
         services.update_workstation(self._conn, workstation_id, name)
 
+    def list_operators(self) -> list[services.Operator]:
+        return services.list_operators(self._conn)
+
+    def create_operator(self, first_name: str, last_name: str) -> int:
+        return services.create_operator(self._conn, first_name, last_name)
+
+    def update_operator(
+        self, operator_id: int, first_name: str, last_name: str
+    ) -> None:
+        services.update_operator(self._conn, operator_id, first_name, last_name)
+
     def list_parts(self) -> list[services.Part]:
         return services.list_parts(self._conn)
 
