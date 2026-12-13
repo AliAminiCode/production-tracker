@@ -81,7 +81,7 @@ NAV_GROUPS = [
 NAV_ITEMS = [item for _group, items in NAV_GROUPS for item in items]
 
 # Temporary: pages already moved to the client; the last migration step removes this
-MIGRATED_PAGES = {"workstations", "operators", "parts", "order"}
+MIGRATED_PAGES = {"workstations", "operators", "parts", "order", "reports"}
 
 
 def _build_brand() -> ft.Control:

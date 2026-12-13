@@ -3,7 +3,7 @@
 How it works:
 - Two tab buttons switch `state["view"]` between "completed", "frequent" and "trace".
   Tabs are plain clickable containers (not ft.Tabs) to keep the page simple.
-- `render()` re-reads the needed report from services and rebuilds the body, so the
+- `render()` re-reads the needed report from the client and rebuilds the body, so the
   report always shows fresh data after an order is completed on the operator page.
 - Clicking a row's «نمایش روند» button loads get_order_trace for that order and shows
   the detail view (tree + steps table) with a back button.
@@ -11,6 +11,7 @@ How it works:
 
 import flet as ft
 
+from production_tracker.client import ValidationError
 from production_tracker.ui import theme, trace
 from production_tracker.ui import widgets as w
 from production_tracker.ui.tree_view import build_tree_view
@@ -63,8 +64,8 @@ def _info_bar(items: list[ft.Control]) -> ft.Container:
     )
 
 
-def build_reports_page(page: ft.Page, services, conn) -> ft.Control:
-    """Build the reports page."""
+def build_reports_page(page: ft.Page, api) -> ft.Control:
+    """Build the reports page; `api` is a production_tracker.client object."""
     state = {"view": "completed", "order": None, "steps": []}
     tabs_slot = ft.Container()
     body_slot = ft.Container()
@@ -78,8 +79,8 @@ def build_reports_page(page: ft.Page, services, conn) -> ft.Control:
     def open_trace(order) -> None:
         """Load the steps of one completed order and switch to the detail view."""
         try:
-            steps = services.get_order_trace(conn, order["order_id"])
-        except services.ValidationError as error:
+            steps = api.get_order_trace(order["order_id"])
+        except ValidationError as error:
             trace.warn("REPORTS.OPEN_TRACE", f"order {order['order_id']}: {error}")
             w.show_toast(page, str(error), "error")
             return
@@ -92,7 +93,7 @@ def build_reports_page(page: ft.Page, services, conn) -> ft.Control:
     # ------------------------------------------------------------ the three views
 
     def completed_view() -> ft.Control:
-        orders = services.get_completed_orders(conn)
+        orders = api.get_completed_orders()
         if not orders:
             body = w.empty_state(
                 "هنوز سفارشی تکمیل نشده است",
@@ -138,7 +139,7 @@ def build_reports_page(page: ft.Page, services, conn) -> ft.Control:
         )
 
     def frequent_view() -> ft.Control:
-        parts = services.get_multi_ordered_parts(conn)
+        parts = api.get_multi_ordered_parts()
         if not parts:
             body = w.empty_state(
                 "هنوز قطعه‌ی پرسفارشی ثبت نشده است",

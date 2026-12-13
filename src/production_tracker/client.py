@@ -79,3 +79,12 @@ class LocalClient:
 
     def list_active_steps(self, workstation_id: int) -> list[services.ActiveStep]:
         return services.list_active_steps(self._conn, workstation_id)
+
+    def get_completed_orders(self) -> list[services.CompletedOrder]:
+        return services.get_completed_orders(self._conn)
+
+    def get_multi_ordered_parts(self) -> list[services.MultiOrderedPart]:
+        return services.get_multi_ordered_parts(self._conn)
+
+    def get_order_trace(self, order_id: int) -> list[services.TraceStep]:
+        return services.get_order_trace(self._conn, order_id)
