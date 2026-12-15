@@ -80,7 +80,7 @@ def _preview_placeholder() -> ft.Control:
         content=ft.Icon(ft.Icons.SEARCH, size=18, color=theme.COLOR_TEXT_MUTED),
         width=52,
         height=52,
-        bgcolor=theme.COLOR_TABLE_HEAD,
+        bgcolor=theme.COLOR_TAB_TRACK,
         border_radius=theme.TABLE_RADIUS,
         alignment=ft.Alignment(0, 0),
     )
@@ -151,7 +151,7 @@ def _part_preview(part, steps, station_names: dict[int, str]) -> ft.Control:
     """Preview card of the chosen part: code, step count, name, text tree, a note."""
     code_chip = ft.Container(
         content=w.text(w.ltr(part["code"]), theme.FS_SMALL, True),
-        bgcolor=theme.COLOR_TABLE_HEAD,
+        bgcolor=theme.COLOR_LOCKED_BG,
         border_radius=6,
         padding=ft.Padding(left=10, top=3, right=10, bottom=3),
     )

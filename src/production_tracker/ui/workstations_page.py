@@ -105,9 +105,9 @@ def build_workstations_page(page: ft.Page, api) -> ft.Control:
             [
                 s["name"],
                 w.fmt(state["step_counts"].get(s["workstation_id"], 0)),
-                ft.TextButton(
-                    content=w.text("ویرایش", theme.FS_LABEL, True, theme.COLOR_PRIMARY),
-                    on_click=w.guard(page, lambda e, s=s: start_edit(s)),
+                w.row_button(
+                    "ویرایش",
+                    w.guard(page, lambda e, s=s: start_edit(s)),
                 ),
             ]
             for s in visible

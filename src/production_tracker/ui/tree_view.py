@@ -48,6 +48,12 @@ STATUS_COLORS: dict[str, str] = {
     "active": "#1D5FA8",
     "done": "#1F6B45",
 }
+# (background, text) of the soft status badge on a card
+STATUS_BADGE_COLORS: dict[str, tuple[str, str]] = {
+    "locked": ("#ECEAE5", "#55555D"),
+    "active": ("#E6EEFA", "#1D5FA8"),
+    "done": ("#E3F1E9", "#1F6B45"),
+}
 
 
 def centered_scroll_offset(content_width: float, viewport_width: float) -> float:
@@ -295,17 +301,18 @@ def _card_header(step: Step, accent: str | None) -> ft.Row:
             alignment=ft.MainAxisAlignment.END,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         )
-    dot = ft.Container(width=5, height=5, bgcolor=ft.Colors.WHITE, border_radius=3)
+    badge_bg, badge_text = STATUS_BADGE_COLORS[step["status"]]
+    dot = ft.Container(width=5, height=5, bgcolor=accent, border_radius=3)
     badge = ft.Container(
         padding=ft.Padding.symmetric(horizontal=9, vertical=3),
-        bgcolor=accent,
+        bgcolor=badge_bg,
         border_radius=20,
         content=ft.Row(
             controls=[
                 _text(
                     theme.STATUS_LABELS[step["status"]],
                     size=FONT_SIZE_BADGE,
-                    color=ft.Colors.WHITE,
+                    color=badge_text,
                     weight=ft.FontWeight.BOLD,
                 ),
                 dot,

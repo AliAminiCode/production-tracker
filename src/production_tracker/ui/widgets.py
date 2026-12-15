@@ -235,16 +235,16 @@ def panel(
     trailing: ft.Control | None = None,
     **kwargs,
 ) -> ft.Container:
-    """A white card with a title row (optional chip on the left) and a body."""
-    heading = col(
-        [
-            text(title, theme.FS_PANEL_TITLE, True),
-            text(subtitle, theme.FS_SMALL, color=theme.COLOR_TEXT_MUTED),
-        ],
-        spacing=2,
-        expand=True,
+    """A white card with a title row (optional chip beside the title) and a body."""
+    # The optional chip sits right next to the title, subtitle below both
+    title_row = rrow(
+        [text(title, theme.FS_PANEL_TITLE, True)] + ([trailing] if trailing else []),
+        spacing=10,
     )
-    header = rrow([heading] + ([trailing] if trailing else []))
+    header = col(
+        [title_row, text(subtitle, theme.FS_SMALL, color=theme.COLOR_TEXT_MUTED)],
+        spacing=2,
+    )
     return ft.Container(
         content=col(
             [header, ft.Divider(height=1, color=theme.COLOR_ROW_LINE), body],
@@ -262,23 +262,18 @@ def panel(
 
 
 def status_badge(status: str) -> ft.Container:
-    """Pill showing done / active / locked with the colors of the design."""
+    """Soft pill for done / active / locked: tinted background, colored text."""
     styles = {
-        "done": (theme.COLOR_DONE, theme.COLOR_ON_DARK, theme.COLOR_DONE),
-        "active": (theme.COLOR_CARD, theme.COLOR_ACTIVE, theme.COLOR_ACTIVE),
-        "locked": (
-            theme.COLOR_LOCKED_BG,
-            theme.COLOR_TEXT_MUTED,
-            theme.COLOR_FIELD_BORDER,
-        ),
+        "done": (theme.COLOR_SUCCESS_BG, theme.COLOR_DONE),
+        "active": (theme.COLOR_ACTIVE_BG, theme.COLOR_ACTIVE),
+        "locked": (theme.COLOR_LOCKED_BG, theme.COLOR_TEXT_MUTED),
     }
-    background, foreground, border = styles[status]
+    background, foreground = styles[status]
     return ft.Container(
         content=text(theme.STATUS_LABELS[status], theme.FS_BADGE, True, foreground),
         bgcolor=background,
-        border=ft.Border.all(1, border),
         border_radius=10,
-        padding=ft.Padding(left=8, top=2, right=8, bottom=2),
+        padding=ft.Padding(left=10, top=3, right=10, bottom=3),
     )
 
 
@@ -297,7 +292,7 @@ def neutral_chip(label: str) -> ft.Container:
     """Beige count label without a border (e.g. '2 سفارش' in the reports panels)."""
     return ft.Container(
         content=text(label, theme.FS_SMALL, False, theme.COLOR_TEXT_MUTED),
-        bgcolor=theme.COLOR_TABLE_HEAD,
+        bgcolor=theme.COLOR_LOCKED_BG,
         border_radius=12,
         padding=ft.Padding(left=10, top=3, right=10, bottom=3),
     )
@@ -359,6 +354,20 @@ def secondary_button(label: str, on_click, height: int = theme.FIELD_HEIGHT):
         height=height,
         style=ft.ButtonStyle(
             side=ft.BorderSide(1.5, theme.COLOR_PRIMARY),
+            shape=ft.RoundedRectangleBorder(radius=theme.FIELD_RADIUS),
+        ),
+    )
+
+
+def row_button(label: str, on_click) -> ft.OutlinedButton:
+    """Small outlined button for the actions column of a table row (height 34)."""
+    return ft.OutlinedButton(
+        content=text(label, theme.FS_LABEL, True, theme.COLOR_PRIMARY),
+        on_click=on_click,
+        height=theme.BUTTON_SMALL_HEIGHT,
+        style=ft.ButtonStyle(
+            side=ft.BorderSide(1, "#730F6E6E"),
+            padding=ft.Padding(left=14, top=0, right=14, bottom=0),
             shape=ft.RoundedRectangleBorder(radius=theme.FIELD_RADIUS),
         ),
     )
@@ -503,20 +512,24 @@ def _right_cell(content: ft.Control) -> ft.Container:
 
 
 def data_table(
-    headers: list[str], rows: list[list[object]], full_width: bool = False
+    headers: list[str],
+    rows: list[list[object]],
+    full_width: bool = False,
+    row_height: int = theme.TABLE_ROW_HEIGHT,
 ) -> ft.Container:
     """DataTable shown right-to-left in a rounded, bordered box.
 
     The first header/cell is the rightmost column. Cells can be plain values (turned
     into Text) or ready-made controls. full_width=True stretches the columns over the
     whole box; otherwise the table keeps its natural width and scrolls sideways, which
-    suits tables with many columns.
+    suits tables with many columns. Rows are at least `row_height` high and grow with
+    their content.
     """
     # A DataTable header lays its label out in a Row, so a right-aligned Container is not
     # enough: heading_row_alignment makes the Row itself end at the right.
     columns = [
         ft.DataColumn(
-            label=_right_cell(text(h, theme.FS_LABEL, True)),
+            label=_right_cell(text(h, theme.FS_SMALL, True, theme.COLOR_TEXT_MUTED)),
             heading_row_alignment=ft.MainAxisAlignment.END,
         )
         for h in reversed(headers)
@@ -533,6 +546,9 @@ def data_table(
         columns=columns,
         rows=data_rows,
         heading_row_color=theme.COLOR_TABLE_HEAD,
+        heading_row_height=theme.TABLE_HEAD_HEIGHT,
+        data_row_min_height=row_height,
+        data_row_max_height=float("inf"),
         column_spacing=22,
         divider_thickness=1,
     )

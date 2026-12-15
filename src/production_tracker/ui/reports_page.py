@@ -108,11 +108,9 @@ def build_reports_page(page: ft.Page, api) -> ft.Control:
                     f"{w.fmt(o['quantity'])} عدد",
                     w.fmt_datetime(o["completed_at"]),
                     f"{w.fmt(o['delivered_qty'])} عدد",
-                    ft.TextButton(
-                        content=w.text(
-                            "نمایش روند ←", theme.FS_LABEL, True, theme.COLOR_PRIMARY
-                        ),
-                        on_click=w.guard(page, lambda e, o=o: open_trace(o)),
+                    w.row_button(
+                        "نمایش روند ←",
+                        w.guard(page, lambda e, o=o: open_trace(o)),
                     ),
                 ]
                 for o in orders
@@ -236,6 +234,7 @@ def build_reports_page(page: ft.Page, api) -> ft.Control:
             ],
             table_rows,
             full_width=True,
+            row_height=52,
         )
         return w.col(
             [
@@ -282,7 +281,7 @@ def build_reports_page(page: ft.Page, api) -> ft.Control:
                 spacing=4,
                 tight=True,
             ),
-            bgcolor=theme.COLOR_TABLE_HEAD,
+            bgcolor=theme.COLOR_TAB_TRACK,
             border=ft.Border.all(1, theme.COLOR_CARD_BORDER),
             border_radius=theme.CARD_RADIUS,
             padding=4,

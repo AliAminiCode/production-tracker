@@ -95,7 +95,7 @@ def _build_brand() -> ft.Control:
                     w.text(
                         "کارگاه ماشین‌سازی",
                         theme.FS_SMALL,
-                        color=theme.COLOR_SIDEBAR_TEXT,
+                        color=theme.COLOR_SIDEBAR_LABEL,
                     ),
                 ],
                 spacing=0,
@@ -123,16 +123,20 @@ def main(page: ft.Page, conn: sqlite3.Connection) -> None:
 
     api = LocalClient(conn, config.DRAWINGS_DIR)
     content = ft.Container(expand=True, bgcolor=theme.COLOR_APP_BG, padding=24)
-    nav_boxes: dict[str, tuple[ft.Container, ft.Icon, ft.Text]] = {}
+    nav_boxes: dict[str, tuple[ft.Container, ft.Icon, ft.Text, ft.Container]] = {}
 
     def show(key: str) -> None:
         """Highlight the clicked sidebar item and build its page in the content area."""
-        for item_key, (box, glyph, label) in nav_boxes.items():
+        for item_key, (box, glyph, label, bar) in nav_boxes.items():
             active = item_key == key
-            box.bgcolor = theme.COLOR_CARD if active else None
-            color = theme.COLOR_TEXT if active else theme.COLOR_SIDEBAR_TEXT
+            box.bgcolor = theme.COLOR_SIDEBAR_ACTIVE_BG if active else None
+            bar.visible = active
+            color = theme.COLOR_ON_DARK if active else theme.COLOR_SIDEBAR_TEXT
             glyph.color = color
             label.color = color
+            # Bold only for the active item (Vazirmatn Bold is a separate family)
+            label.weight = ft.FontWeight.W_700 if active else ft.FontWeight.W_400
+            label.font_family = theme.FONT_FAMILY_BOLD if active else theme.FONT_FAMILY
         builder = next(b for k, _, _, b in NAV_ITEMS if k == key)
         content.content = builder(page, api)
         page.update()
@@ -143,20 +147,39 @@ def main(page: ft.Page, conn: sqlite3.Connection) -> None:
         if group_index > 0:
             nav_controls.append(ft.Divider(height=24, color=theme.COLOR_HOVER_LINE))
         nav_controls.append(
-            w.text(group_label, theme.FS_SMALL, True, theme.COLOR_SIDEBAR_TEXT)
+            w.text(group_label, theme.FS_SMALL, False, theme.COLOR_SIDEBAR_LABEL)
         )
         for key, label, icon, _builder in items:
             icon_control = ft.Icon(
                 icon, size=theme.FS_PANEL_TITLE + 5, color=theme.COLOR_SIDEBAR_TEXT
             )
-            label_text = w.text(label, theme.FS_BODY, True, theme.COLOR_SIDEBAR_TEXT)
-            box = ft.Container(
+            label_text = w.text(label, theme.FS_BODY, False, theme.COLOR_SIDEBAR_TEXT)
+            # Thin bar on the right edge; shown only while the item is active
+            bar = ft.Container(
+                width=3,
+                right=0,
+                top=10,
+                bottom=10,
+                bgcolor=theme.COLOR_SIDEBAR_ACCENT,
+                border_radius=3,
+                visible=False,
+            )
+            row_layer = ft.Container(
                 content=w.rrow([icon_control, label_text], spacing=10),
-                padding=ft.Padding(left=14, top=12, right=14, bottom=12),
-                border_radius=theme.FIELD_RADIUS,
+                left=0,
+                top=0,
+                right=0,
+                bottom=0,
+                padding=ft.Padding(left=14, top=0, right=14, bottom=0),
+                alignment=ft.Alignment(1, 0),
+            )
+            box = ft.Container(
+                content=ft.Stack([row_layer, bar]),
+                height=theme.SIDEBAR_ITEM_HEIGHT,
+                border_radius=theme.SIDEBAR_ITEM_RADIUS,
                 on_click=w.guard(page, lambda e, k=key: show(k)),
             )
-            nav_boxes[key] = (box, icon_control, label_text)
+            nav_boxes[key] = (box, icon_control, label_text, bar)
             nav_controls.append(box)
 
     sidebar = ft.Container(

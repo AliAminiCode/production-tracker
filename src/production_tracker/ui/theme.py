@@ -19,7 +19,8 @@ COLOR_CARD = "#FFFFFF"
 COLOR_CARD_BORDER = "#D8D4CC"
 COLOR_FIELD_BORDER = "#6B7480"
 COLOR_ROW_LINE = "#E3DFD7"
-COLOR_TABLE_HEAD = "#E9E6DF"
+COLOR_TABLE_HEAD = "#F1EEE8"  # header row of data tables only
+COLOR_TAB_TRACK = "#EAE7E0"  # tab track and small icon tiles
 COLOR_SOFT_BG = "#F7F5F1"  # light boxes inside a white card (job summary, scrap)
 COLOR_INTRO_BG = "#F0F5F4"  # soft teal box above the order form
 
@@ -37,6 +38,9 @@ COLOR_SELECTED_BG = "#EEF6F6"
 COLOR_SIDEBAR_BG = "#1B2430"
 COLOR_SIDEBAR_TEXT = "#C9D1DC"
 COLOR_HOVER_LINE = "#2B3645"  # divider under the brand in the sidebar
+COLOR_SIDEBAR_LABEL = "#9AA5B4"  # group labels and the brand subtitle
+COLOR_SIDEBAR_ACCENT = "#4FB6B6"  # bar on the active sidebar item
+COLOR_SIDEBAR_ACTIVE_BG = "#1AFFFFFF"  # active item: 10% white (ARGB)
 
 # Status colors
 COLOR_DONE = "#1E6B45"
@@ -62,10 +66,15 @@ FS_BADGE = 11
 # Sizes
 FIELD_HEIGHT = 44
 BUTTON_HEIGHT = 42
+BUTTON_SMALL_HEIGHT = 34  # action button inside a table row
+TABLE_HEAD_HEIGHT = 44
+TABLE_ROW_HEIGHT = 60
 CARD_RADIUS = 13
 TABLE_RADIUS = 10  # tables, tab pills and note boxes inside a card
 FIELD_RADIUS = 7
 SIDEBAR_WIDTH = 240
+SIDEBAR_ITEM_HEIGHT = 44
+SIDEBAR_ITEM_RADIUS = 10
 DIALOG_WIDTH = 460
 DIALOG_RADIUS = 24  # popup dialogs (add plan step)
 DIALOG_FIELD_RADIUS = 14  # fields and buttons inside a popup dialog

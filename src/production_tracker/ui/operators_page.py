@@ -107,9 +107,9 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
             [
                 op["first_name"],
                 op["last_name"],
-                ft.TextButton(
-                    content=w.text("ویرایش", theme.FS_LABEL, True, theme.COLOR_PRIMARY),
-                    on_click=w.guard(page, lambda e, op=op: start_edit(op)),
+                w.row_button(
+                    "ویرایش",
+                    w.guard(page, lambda e, op=op: start_edit(op)),
                 ),
             ]
             for op in visible

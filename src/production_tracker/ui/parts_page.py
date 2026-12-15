@@ -148,9 +148,9 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
                 part["code"],
                 part["name"],
                 w.fmt(len(state["plans"][part["part_id"]])),
-                ft.TextButton(
-                    content=w.text("ویرایش", theme.FS_LABEL, True, theme.COLOR_PRIMARY),
-                    on_click=w.guard(page, lambda e, part=part: start_edit(part)),
+                w.row_button(
+                    "ویرایش",
+                    w.guard(page, lambda e, part=part: start_edit(part)),
                 ),
             ]
             for part in visible
