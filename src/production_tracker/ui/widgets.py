@@ -333,12 +333,14 @@ def empty_state(title: str, message: str) -> ft.Container:
 # ---------------------------------------------------------------- buttons
 
 
-def primary_button(label: str, on_click) -> ft.Button:
-    """Filled teal button (height 42)."""
+def primary_button(
+    label: str, on_click, height: int = theme.BUTTON_HEIGHT
+) -> ft.Button:
+    """Filled teal button (height 42 unless `height` is given)."""
     return ft.Button(
         content=text(label, theme.FS_BODY, True, theme.COLOR_ON_DARK),
         on_click=on_click,
-        height=theme.BUTTON_HEIGHT,
+        height=height,
         style=ft.ButtonStyle(
             bgcolor=theme.COLOR_PRIMARY,
             shape=ft.RoundedRectangleBorder(radius=theme.FIELD_RADIUS),

@@ -67,6 +67,7 @@ FS_BADGE = 11
 FIELD_HEIGHT = 44
 BUTTON_HEIGHT = 42
 BUTTON_SMALL_HEIGHT = 34  # action button inside a table row
+BUTTON_LARGE_HEIGHT = 48  # main submit button of the operator form
 TABLE_HEAD_HEIGHT = 44
 TABLE_ROW_HEIGHT = 60
 CARD_RADIUS = 13

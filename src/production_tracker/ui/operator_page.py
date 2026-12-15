@@ -18,7 +18,6 @@ import os
 import re
 
 import flet as ft
-import flet.canvas as cv
 from persian_datepicker import PersianDatePicker
 
 from production_tracker.client import ValidationError
@@ -32,50 +31,16 @@ CHAR_MESSAGE = "این کاراکتر در این فیلد پشتیبانی نم
 ALLOWED_TIME_CHARS = frozenset("0123456789:")
 
 
-def _dashed_box(content: ft.Control) -> ft.Container:
-    """A field-sized soft box with a dashed border, holding `content` on the right.
-
-    Flet borders can only be solid, so the dashes are drawn on a canvas under the
-    content: a rounded rectangle with a dash pattern, resized to the box on layout.
-    """
-    paint = ft.Paint(
-        color=theme.COLOR_FIELD_BORDER,
-        stroke_width=1.5,
-        style=ft.PaintingStyle.STROKE,
-        stroke_dash_pattern=[6, 4],
-    )
-    outline = cv.Rect(
-        x=1,
-        y=1,
-        width=0,
-        height=theme.FIELD_HEIGHT - 2,
-        border_radius=theme.FIELD_RADIUS,
-        paint=paint,
-    )
-
-    def fit_outline(e) -> None:
-        """Keep the dashed outline inside the canvas as the box is resized."""
-        outline.width = max(e.width - 2, 0)
-        outline.height = max(e.height - 2, 0)
-        canvas.update()
-
-    canvas = cv.Canvas(
-        shapes=[outline], left=0, top=0, right=0, bottom=0, on_resize=fit_outline
-    )
-    text_layer = ft.Container(
-        content=content,
-        left=0,
-        top=0,
-        right=0,
-        bottom=0,
-        padding=ft.Padding(left=12, top=0, right=12, bottom=0),
-        alignment=ft.Alignment(1, 0),
-    )
+def _readonly_box(content: ft.Control) -> ft.Container:
+    """A field-sized soft box for a computed value, with `content` on the right."""
     return ft.Container(
-        content=ft.Stack([canvas, text_layer]),
+        content=content,
         height=theme.FIELD_HEIGHT,
         bgcolor=theme.COLOR_SOFT_BG,
+        border=ft.Border.all(1, theme.COLOR_CARD_BORDER),
         border_radius=theme.FIELD_RADIUS,
+        padding=ft.Padding(left=12, top=0, right=12, bottom=0),
+        alignment=ft.Alignment(1, 0),
     )
 
 
@@ -96,7 +61,13 @@ def _datetime_field(page: ft.Page, label: str):
     """
     picked = {"date": None}  # Gregorian datetime.date chosen in the picker
     picker = PersianDatePicker()
-    time_box = w.text_input("", ltr=True, hint="HH:MM", expand=True)
+    time_box = w.text_input(
+        "",
+        ltr=True,
+        hint="HH:MM",
+        expand=True,
+        prefix_icon=ft.Icon(ft.Icons.SCHEDULE, size=18, color=theme.COLOR_TEXT_MUTED),
+    )
     last_valid = {"text": ""}
 
     def on_time_change(e) -> None:
@@ -123,7 +94,8 @@ def _datetime_field(page: ft.Page, label: str):
             return
         picked["date"] = result["date"].togregorian()
         picker.set_default_date(result["date"])
-        date_button.content.value = w.to_persian_digits(result["formatted_persian"])
+        date_text.value = w.to_persian_digits(result["formatted_persian"])
+        date_text.color = theme.COLOR_TEXT
         error.visible = False
         page.update()
 
@@ -131,10 +103,32 @@ def _datetime_field(page: ft.Page, label: str):
         picker.show(page)
 
     picker.set_result_callback(on_result)
-    date_button = w.secondary_button("انتخاب تاریخ", w.guard(page, open_picker))
+    # Looks like a field: muted hint until a date is picked, then the Jalali date
+    date_text = w.text("انتخاب تاریخ", theme.FS_BODY, color=theme.COLOR_TEXT_MUTED)
+    date_box = ft.Container(
+        content=w.rrow(
+            [
+                ft.Icon(
+                    ft.Icons.CALENDAR_MONTH_OUTLINED,
+                    size=18,
+                    color=theme.COLOR_TEXT_MUTED,
+                ),
+                date_text,
+            ],
+            spacing=8,
+            tight=True,
+        ),
+        height=theme.FIELD_HEIGHT,
+        bgcolor=theme.COLOR_CARD,
+        border=ft.Border.all(1, theme.COLOR_FIELD_BORDER),
+        border_radius=theme.FIELD_RADIUS,
+        padding=ft.Padding(left=12, top=0, right=12, bottom=0),
+        ink=True,
+        on_click=w.guard(page, open_picker),
+    )
     # rrow puts the first control on the right: date on the right, time on the left
     field, error = w.labeled_field(
-        label, w.rrow([date_button, time_box]), editable=time_box
+        label, w.rrow([date_box, time_box]), editable=time_box
     )
 
     def read() -> tuple[str | None, str | None]:
@@ -311,7 +305,7 @@ def build_operator_page(page: ft.Page, api) -> ft.Control:
         scrap_field = w.col(
             [
                 w.text("ضایعات (ورودی - خروجی)", theme.FS_LABEL, True),
-                _dashed_box(scrap_text),
+                _readonly_box(scrap_text),
             ],
             spacing=4,
         )
@@ -393,7 +387,9 @@ def build_operator_page(page: ft.Page, api) -> ft.Control:
                 w.show_toast(page, message)
             page.update()
 
-        submit_button = w.primary_button(SUBMIT_LABEL, w.guard(page, on_submit))
+        submit_button = w.primary_button(
+            SUBMIT_LABEL, w.guard(page, on_submit), theme.BUTTON_LARGE_HEIGHT
+        )
         refresh_scrap()
 
         # Job summary in two halves: texts on the right, drawing button on the left
@@ -462,6 +458,7 @@ def build_operator_page(page: ft.Page, api) -> ft.Control:
                     [scrap_field],
                     vertical_alignment=ft.CrossAxisAlignment.START,
                 ),
+                ft.Divider(height=1, color=theme.COLOR_ROW_LINE),
                 w.rrow(
                     [
                         submit_button,
