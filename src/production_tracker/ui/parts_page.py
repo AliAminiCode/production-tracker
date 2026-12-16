@@ -45,7 +45,7 @@ ADD_NOTE = (
     "همان نام آنجا باشد، ثبت انجام نمی‌شود."
 )
 
-ADD_PATH_LABEL = "فایل نقشه (مسیر کامل فایل PDF) *"
+ADD_PATH_LABEL = "فایل نقشه (مسیر کامل فایل PDF)"
 ADD_PATH_HINT = "مثلاً C:\\Users\\Ali\\Desktop\\roller.pdf"
 EDIT_PATH_LABEL = "فایل نقشه‌ی فعلی"
 BROWSE_LABEL = "انتخاب فایل…"
@@ -65,6 +65,56 @@ def _soft_border() -> dict:
             side=ft.BorderSide(2, theme.COLOR_PRIMARY),
         ),
     }
+
+
+def _readonly_border() -> dict:
+    """Thin light border for a read-only field; it looks the same when focused."""
+    border = ft.OutlineInputBorder(
+        border_radius=theme.FIELD_RADIUS,
+        side=ft.BorderSide(1, theme.COLOR_CARD_BORDER),
+    )
+    return {ft.ControlState.DEFAULT: border, ft.ControlState.FOCUSED: border}
+
+
+def _required_label(label: str) -> ft.Text:
+    """Bold field label followed by a red star (the star sits left of the text in RTL)."""
+    base = {
+        "size": theme.FS_LABEL,
+        "font_family": theme.FONT_FAMILY_BOLD,
+        "weight": ft.FontWeight.W_700,
+    }
+    return ft.Text(
+        spans=[
+            ft.TextSpan(label, style=ft.TextStyle(color=theme.COLOR_TEXT, **base)),
+            ft.TextSpan(" *", style=ft.TextStyle(color=theme.COLOR_ERROR, **base)),
+        ],
+        rtl=True,
+        text_align=ft.TextAlign.RIGHT,
+    )
+
+
+def _required_field(
+    label: str, control: ft.Control, editable: ft.Control | None = None
+) -> tuple[ft.Column, ft.Container]:
+    """labeled_field with a red-star label; the label is given without the star."""
+    field, error = w.labeled_field(label, control, editable=editable)
+    field.controls[0] = _required_label(label)
+    return field, error
+
+
+def _info_note(message: str) -> ft.Container:
+    """A note box with a small info icon on the right, level with the first line."""
+    note = w.note_box(message)
+    note.border = ft.Border.all(1, theme.COLOR_CARD_BORDER)
+    note.content = w.rrow(
+        [
+            ft.Icon(ft.Icons.INFO_OUTLINE, size=18, color=theme.COLOR_TEXT_MUTED),
+            ft.Container(content=note.content, expand=True),
+        ],
+        spacing=10,
+        vertical_alignment=ft.CrossAxisAlignment.START,
+    )
+    return note
 
 
 def build_parts_page(page: ft.Page, api) -> ft.Control:
@@ -96,20 +146,34 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
 
     code_box = w.text_input(ltr=True, hint="مثلاً P-003")
     name_box = w.text_input(hint="مثلاً دسته‌ی نورد")
-    code_field, code_err = w.labeled_field("کد قطعه *", code_box)
-    name_field, name_err = w.labeled_field("نام قطعه *", name_box)
+    code_field, code_err = _required_field("کد قطعه", code_box)
+    name_field, name_err = _required_field("نام قطعه", name_box)
     # Add mode: the full path of the PDF to copy, typed or picked with the button
     path_box = w.text_input(ltr=True, hint=ADD_PATH_HINT, expand=True)
     browse_button = w.secondary_button(BROWSE_LABEL, None)
-    path_field, path_err = w.labeled_field(
+    path_field, path_err = _required_field(
         ADD_PATH_LABEL, w.rrow([path_box, browse_button]), editable=path_box
     )
     # Edit mode: the current file name (read only) with its two buttons; the click
     # handlers are set below, after the functions they use exist
-    current_box = w.text_input(ltr=True, read_only=True)
-    current_field, _current_err = w.labeled_field(EDIT_PATH_LABEL, current_box)
+    current_box = w.text_input(ltr=True, read_only=True, expand=True)
+    current_box.bgcolor = theme.COLOR_SOFT_BG
+    current_box.border = _readonly_border()
     replace_button = w.secondary_button(REPLACE_LABEL, None)
     show_button = w.secondary_button(SHOW_LABEL, None)
+    # The viewer button carries a file icon on the right of its text
+    show_button.content = w.rrow(
+        [
+            ft.Icon(
+                ft.Icons.INSERT_DRIVE_FILE_OUTLINED,
+                size=18,
+                color=theme.COLOR_PRIMARY,
+            ),
+            w.text(SHOW_LABEL, theme.FS_BODY, True, theme.COLOR_PRIMARY),
+        ],
+        spacing=8,
+        tight=True,
+    )
     banner = w.banner_slot()
     count_chip = w.neutral_chip("")
     table_slot = ft.Container()
@@ -168,30 +232,20 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
 
     # ------------------------------------------------------------ edit rows
 
-    def button_slot(button: ft.Control) -> ft.Control:
-        """A button under an empty label line, so it sits level with the text boxes."""
-        button.expand = True
-        return w.col([w.text(" ", theme.FS_LABEL, True), button], spacing=4)
-
     def edit_rows() -> ft.Control:
-        """Row 1: code, name, replace button. Row 2: current file and its viewer."""
-        replace_slot = button_slot(replace_button)
-        show_slot = button_slot(show_button)
-        code_field.col = {"xs": 3}
-        name_field.col = {"xs": 6}
-        replace_slot.col = {"xs": 3}
-        current_field.col = {"xs": 9}
-        show_slot.col = {"xs": 3}
+        """Row 1: code and name. Row 2: current file with its two buttons on the left."""
+        code_field.col = {"xs": 4}
+        name_field.col = {"xs": 8}
         # ResponsiveRow places the first child on the left (the page reads right to left)
         first = ft.ResponsiveRow(
-            [replace_slot, name_field, code_field],
+            [name_field, code_field],
             spacing=12,
             vertical_alignment=ft.CrossAxisAlignment.START,
         )
-        second = ft.ResponsiveRow(
-            [show_slot, current_field],
-            spacing=12,
-            vertical_alignment=ft.CrossAxisAlignment.START,
+        # rrow: file box on the right (it fills the row), then the viewer, then replace
+        file_row = w.rrow([current_box, show_button, replace_button], spacing=12)
+        second = w.col(
+            [w.text(EDIT_PATH_LABEL, theme.FS_LABEL, True), file_row], spacing=4
         )
         return w.col([first, second], spacing=14)
 
@@ -217,13 +271,20 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
 
     def build_edit_panel(part) -> ft.Control:
         """Edit panel: the rows, a note, the save button and the read-only plan tree."""
-        note = w.note_box(EDIT_NOTE)
-        note.border = ft.Border.all(1, theme.COLOR_CARD_BORDER)
+        note = _info_note(EDIT_NOTE)
         form = w.panel(
             "ویرایش قطعه",
             "کد، نام و فایل نقشه‌ی قطعه را به‌روزرسانی کنید.",
-            w.col([banner, edit_rows(), note, w.rrow([save_button])], spacing=14),
-            trailing=w.neutral_chip("در حال ویرایش"),
+            w.col(
+                [
+                    banner,
+                    edit_rows(),
+                    note,
+                    ft.Divider(height=1, color=theme.COLOR_ROW_LINE),
+                    w.rrow([save_button]),
+                ],
+                spacing=14,
+            ),
         )
         return w.col([form, build_plan_panel(part)], spacing=16)
 
