@@ -39,28 +39,45 @@ def _tab_button(label: str, active: bool, on_click) -> ft.Container:
     )
 
 
-def _info_item(label: str, value: str) -> ft.Control:
-    """One inline pair of the order summary: muted label, then the bold value."""
-    # tight=True keeps the pair as wide as its content; without it a Row inside a
-    # wrapping Row would stretch to the full line and stack the pairs vertically.
-    return w.rrow(
-        [
-            w.text(label, theme.FS_SMALL, color=theme.COLOR_TEXT_MUTED),
-            w.text(value, theme.FS_BODY, True),
-        ],
-        spacing=6,
-        tight=True,
+def _info_item(label: str, value: str, weight: int = 1) -> ft.Control:
+    """One cell of the order summary: small muted label above a bold value.
+
+    `weight` is the share of the bar's width; long values (part name, date) get more,
+    and a value that still does not fit is cut with an ellipsis on one line.
+    """
+    return ft.Container(
+        content=w.col(
+            [
+                w.text(label, theme.FS_SMALL, color=theme.COLOR_TEXT_MUTED),
+                w.text(
+                    value,
+                    theme.FS_BODY,
+                    True,
+                    max_lines=1,
+                    overflow=ft.TextOverflow.ELLIPSIS,
+                ),
+            ],
+            spacing=4,
+        ),
+        expand=weight,
+        padding=ft.Padding(left=20, top=0, right=20, bottom=0),
     )
 
 
 def _info_bar(items: list[ft.Control]) -> ft.Container:
-    """One bordered bar holding all summary pairs in a single line (wraps if narrow)."""
+    """One bordered bar of equal-width cells, with a thin vertical line between them."""
+    cells: list[ft.Control] = []
+    for index, item in enumerate(items):
+        if index > 0:
+            # A fixed height: a divider that stretches would fail inside a scrolling page
+            cells.append(ft.Container(width=1, height=48, bgcolor=theme.COLOR_ROW_LINE))
+        cells.append(item)
     return ft.Container(
-        content=w.rrow(items, spacing=22, wrap=True, run_spacing=6),
+        content=w.rrow(cells, spacing=0),
         bgcolor=theme.COLOR_CARD,
         border=ft.Border.all(1, theme.COLOR_CARD_BORDER),
         border_radius=theme.TABLE_RADIUS,
-        padding=ft.Padding(left=16, top=12, right=16, bottom=12),
+        padding=ft.Padding(left=0, top=16, right=0, bottom=16),
     )
 
 
@@ -127,13 +144,14 @@ def build_reports_page(page: ft.Page, api) -> ft.Control:
                 ],
                 rows,
                 full_width=True,
+                last_column_left=True,
             )
             body = w.col([table, w.note_box(UPPER_BOUND_NOTE)])
         return w.panel(
             "سفارش‌های تکمیل‌شده",
             "برای مشاهده‌ی جزئیات روند، یک سفارش را انتخاب کنید.",
             body,
-            trailing=w.neutral_chip(f"{w.fmt(len(orders))} سفارش"),
+            trailing=w.solid_chip(f"{w.fmt(len(orders))} سفارش"),
         )
 
     def frequent_view() -> ft.Control:
@@ -161,7 +179,7 @@ def build_reports_page(page: ft.Page, api) -> ft.Control:
             "قطعات پرسفارش",
             "قطعاتی که بیش از یک بار سفارش داده شده‌اند.",
             body,
-            trailing=w.neutral_chip(f"{w.fmt(len(parts))} قطعه"),
+            trailing=w.solid_chip(f"{w.fmt(len(parts))} قطعه"),
         )
 
     def trace_view() -> ft.Control:
@@ -185,18 +203,22 @@ def build_reports_page(page: ft.Page, api) -> ft.Control:
                     spacing=2,
                     expand=True,
                 ),
-                w.secondary_button(
-                    "← بازگشت به سفارش‌ها",
-                    w.guard(page, lambda e: show_view("completed")),
+                w.white_button(
+                    w.secondary_button(
+                        "← بازگشت به سفارش‌ها",
+                        w.guard(page, lambda e: show_view("completed")),
+                    )
                 ),
             ]
         )
         info = _info_bar(
             [
-                _info_item("قطعه", order["part_name"]),
+                _info_item("قطعه", order["part_name"], weight=2),
                 _info_item("کد", order["code"]),
                 _info_item("تعداد سفارش", f"{w.fmt(order['quantity'])} عدد"),
-                _info_item("زمان تکمیل", w.fmt_datetime(order["completed_at"])),
+                _info_item(
+                    "زمان تکمیل", w.fmt_datetime(order["completed_at"]), weight=2
+                ),
                 _info_item("تحویل‌شده", f"{w.fmt(order['delivered_qty'])} عدد"),
             ]
         )

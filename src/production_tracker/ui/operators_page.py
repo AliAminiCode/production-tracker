@@ -75,7 +75,7 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
     last_field.col = NAME_FIELD_COL
     banner = w.banner_slot()
     mode_chip = w.neutral_chip("")
-    count_chip = w.neutral_chip("")
+    count_chip = w.solid_chip("")
     table_slot = ft.Container()
     search_box = w.text_input(hint="جستجوی نام اپراتور", width=320)
     # Holds the form panel; a Column stretches the panel to the slot's full width
@@ -107,15 +107,15 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
             [
                 op["first_name"],
                 op["last_name"],
-                w.row_button(
-                    "ویرایش",
-                    w.guard(page, lambda e, op=op: start_edit(op)),
-                ),
+                w.edit_button(w.guard(page, lambda e, op=op: start_edit(op))),
             ]
             for op in visible
         ]
         table_slot.content = w.data_table(
-            ["نام", "نام خانوادگی", "عملیات"], rows, full_width=True
+            ["نام", "نام خانوادگی", ""],
+            rows,
+            full_width=True,
+            last_column_left=True,
         )
 
     def on_search(e) -> None:
@@ -130,14 +130,13 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
     def build_form_panel(mode: str) -> ft.Control:
         """Build the form panel with the title, subtitle and note of this mode."""
         title, subtitle, note_text = FORM_TEXTS[mode]
-        note = w.note_box(note_text)
-        note.border = ft.Border.all(1, theme.COLOR_CARD_BORDER)
+        note = w.info_note(note_text, padding_v=14)
         # ResponsiveRow places the first child on the left, so the order is reversed
         # to keep the first name on the right (the page reads right to left)
         names = ft.ResponsiveRow(
             [last_field, first_field],
-            spacing=12,
-            run_spacing=14,
+            spacing=16,
+            run_spacing=17,
             vertical_alignment=ft.CrossAxisAlignment.START,
         )
         body = w.col(
@@ -145,11 +144,11 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
                 banner,
                 names,
                 note,
-                w.rrow([save_button, cancel_button], spacing=10),
+                w.rrow([save_button, cancel_button], spacing=11),
             ],
-            spacing=14,
+            spacing=17,
         )
-        return w.panel(title, subtitle, body, trailing=mode_chip)
+        return w.panel(title, subtitle, body, trailing=mode_chip, roomy=True)
 
     def sync_mode() -> None:
         """Show or hide the form panel and set its texts and width for the mode."""

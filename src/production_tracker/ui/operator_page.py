@@ -29,6 +29,13 @@ TIME_MESSAGE = "ساعت وارد شده معتبر نیست."
 COLON_MESSAGE = "در ساعت فقط یک بار می‌توان از «:» استفاده کرد."
 CHAR_MESSAGE = "این کاراکتر در این فیلد پشتیبانی نمی‌شود."
 ALLOWED_TIME_CHARS = frozenset("0123456789:")
+# Left and right padding of the drawing button (the Material default is 24)
+DRAWING_BUTTON_PADDING = 28
+# Station dropdown: width, inner top and bottom padding (lower = shorter field), and the
+# gap between the "ایستگاه کاری" label and the field
+STATION_BOX_WIDTH = 370
+STATION_BOX_PAD_V = 9
+STATION_LABEL_GAP = 6
 
 
 def _readonly_box(content: ft.Control) -> ft.Container:
@@ -416,8 +423,19 @@ def build_operator_page(page: ft.Page, api) -> ft.Control:
             expand=1,
         )
         # A plain Row (not rrow): alignment START puts the button at the left edge
+        drawing_button = w.white_button(
+            w.secondary_button(
+                "نمایش نقشه‌ی فنی (PDF)",
+                w.guard(page, on_drawing),
+                icon=ft.Icons.INSERT_DRIVE_FILE_OUTLINED,
+            )
+        )
+        # Wider than the default so the icon and the label are not cramped
+        drawing_button.style.padding = ft.Padding(
+            left=DRAWING_BUTTON_PADDING, top=0, right=DRAWING_BUTTON_PADDING, bottom=0
+        )
         drawing_column = ft.Row(
-            [w.secondary_button("نمایش نقشه‌ی فنی (PDF)", w.guard(page, on_drawing))],
+            [drawing_button],
             alignment=ft.MainAxisAlignment.START,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
             expand=1,
@@ -477,7 +495,16 @@ def build_operator_page(page: ft.Page, api) -> ft.Control:
     # ------------------------------------------------------------ list and refresh
 
     station_box = w.dropdown(
-        "انتخاب ایستگاه", [], width=260, bold=True, rtl=True, flat=True
+        "انتخاب ایستگاه",
+        [],
+        width=STATION_BOX_WIDTH,
+        bold=True,
+        rtl=True,
+        border_color=theme.COLOR_TEXT,
+        text_size=theme.FS_LABEL,
+        content_padding=ft.Padding(
+            left=12, top=STATION_BOX_PAD_V, right=12, bottom=STATION_BOX_PAD_V
+        ),
     )
     # Blue pill at the left end of the station bar; refresh() fills its text
     active_count_chip = ft.Container(
@@ -547,7 +574,6 @@ def build_operator_page(page: ft.Page, api) -> ft.Control:
             "کارهای آماده‌ی انجام",
             "فقط مرحله‌های فعال این ایستگاه نمایش داده می‌شود.",
             jobs_body,
-            trailing=w.chip(f"{w.to_persian_digits(len(jobs))} کار"),
         )
 
         if selected:
@@ -579,7 +605,7 @@ def build_operator_page(page: ft.Page, api) -> ft.Control:
             w.text("ایستگاه کاری", theme.FS_SMALL, color=theme.COLOR_TEXT_MUTED),
             station_box,
         ],
-        spacing=0,
+        spacing=STATION_LABEL_GAP,
         tight=True,
         horizontal_alignment=ft.CrossAxisAlignment.END,
     )
@@ -596,10 +622,10 @@ def build_operator_page(page: ft.Page, api) -> ft.Control:
             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         ),
-        bgcolor=theme.COLOR_SOFT_BG,
+        bgcolor=theme.COLOR_CARD,
         border=ft.Border.all(1, theme.COLOR_CARD_BORDER),
         border_radius=theme.CARD_RADIUS,
-        padding=ft.Padding(left=16, top=8, right=16, bottom=8),
+        padding=ft.Padding(left=16, top=20, right=16, bottom=20),
     )
     # Right column: the job list. Left column: the form of the selected job.
     columns = w.rrow(

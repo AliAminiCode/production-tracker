@@ -77,7 +77,7 @@ def build_workstations_page(page: ft.Page, api) -> ft.Control:
     name_field, name_err = w.labeled_field("نام ایستگاه *", name_box)
     banner = w.banner_slot()
     mode_chip = w.neutral_chip("")
-    count_chip = w.neutral_chip("")
+    count_chip = w.solid_chip("")
     table_slot = ft.Container()
     search_box = w.text_input(hint="جستجوی ایستگاه", width=320)
     # Holds the form panel; a Column stretches the panel to the slot's full width
@@ -105,15 +105,15 @@ def build_workstations_page(page: ft.Page, api) -> ft.Control:
             [
                 s["name"],
                 w.fmt(state["step_counts"].get(s["workstation_id"], 0)),
-                w.row_button(
-                    "ویرایش",
-                    w.guard(page, lambda e, s=s: start_edit(s)),
-                ),
+                w.edit_button(w.guard(page, lambda e, s=s: start_edit(s))),
             ]
             for s in visible
         ]
         table_slot.content = w.data_table(
-            ["نام ایستگاه", "استفاده در روندها", "عملیات"], rows, full_width=True
+            ["نام ایستگاه", "استفاده در روندها", ""],
+            rows,
+            full_width=True,
+            last_column_left=True,
         )
 
     def on_search(e) -> None:
@@ -128,18 +128,17 @@ def build_workstations_page(page: ft.Page, api) -> ft.Control:
     def build_form_panel(mode: str) -> ft.Control:
         """Build the form panel with the title, subtitle and note of this mode."""
         title, subtitle, note_text = FORM_TEXTS[mode]
-        note = w.note_box(note_text)
-        note.border = ft.Border.all(1, theme.COLOR_CARD_BORDER)
+        note = w.info_note(note_text, padding_v=14)
         body = w.col(
             [
                 banner,
                 name_field,
                 note,
-                w.rrow([save_button, cancel_button], spacing=10),
+                w.rrow([save_button, cancel_button], spacing=11),
             ],
-            spacing=14,
+            spacing=17,
         )
-        return w.panel(title, subtitle, body, trailing=mode_chip)
+        return w.panel(title, subtitle, body, trailing=mode_chip, roomy=True)
 
     def sync_mode() -> None:
         """Show or hide the form panel and set its texts and width for the mode."""

@@ -54,11 +54,11 @@ SHOW_LABEL = "نمایش PDF فعلی"
 
 
 def _soft_border() -> dict:
-    """Light, rounded field border for popup dialogs (grey, teal while focused)."""
+    """Rounded field border for popup dialogs (grey, thicker teal while focused)."""
     return {
         ft.ControlState.DEFAULT: ft.OutlineInputBorder(
             border_radius=theme.DIALOG_FIELD_RADIUS,
-            side=ft.BorderSide(1, theme.COLOR_CARD_BORDER),
+            side=ft.BorderSide(1, theme.COLOR_FIELD_BORDER),
         ),
         ft.ControlState.FOCUSED: ft.OutlineInputBorder(
             border_radius=theme.DIALOG_FIELD_RADIUS,
@@ -102,19 +102,22 @@ def _required_field(
     return field, error
 
 
-def _info_note(message: str) -> ft.Container:
-    """A note box with a small info icon on the right, level with the first line."""
-    note = w.note_box(message)
-    note.border = ft.Border.all(1, theme.COLOR_CARD_BORDER)
-    note.content = w.rrow(
-        [
-            ft.Icon(ft.Icons.INFO_OUTLINE, size=18, color=theme.COLOR_TEXT_MUTED),
-            ft.Container(content=note.content, expand=True),
-        ],
-        spacing=10,
-        vertical_alignment=ft.CrossAxisAlignment.START,
+def _rich_text(*pieces: tuple[str, bool]) -> ft.Text:
+    """One RTL paragraph built from (text, bold) pieces."""
+
+    def style(bold: bool) -> ft.TextStyle:
+        return ft.TextStyle(
+            size=theme.FS_BODY,
+            color=theme.COLOR_TEXT,
+            font_family=theme.FONT_FAMILY_BOLD if bold else theme.FONT_FAMILY,
+            weight=ft.FontWeight.W_700 if bold else ft.FontWeight.W_400,
+        )
+
+    return ft.Text(
+        spans=[ft.TextSpan(piece, style=style(bold)) for piece, bold in pieces],
+        rtl=True,
+        text_align=ft.TextAlign.RIGHT,
     )
-    return note
 
 
 def build_parts_page(page: ft.Page, api) -> ft.Control:
@@ -150,7 +153,7 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
     name_field, name_err = _required_field("نام قطعه", name_box)
     # Add mode: the full path of the PDF to copy, typed or picked with the button
     path_box = w.text_input(ltr=True, hint=ADD_PATH_HINT, expand=True)
-    browse_button = w.secondary_button(BROWSE_LABEL, None)
+    browse_button = w.white_button(w.secondary_button(BROWSE_LABEL, None))
     path_field, path_err = _required_field(
         ADD_PATH_LABEL, w.rrow([path_box, browse_button]), editable=path_box
     )
@@ -159,8 +162,8 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
     current_box = w.text_input(ltr=True, read_only=True, expand=True)
     current_box.bgcolor = theme.COLOR_SOFT_BG
     current_box.border = _readonly_border()
-    replace_button = w.secondary_button(REPLACE_LABEL, None)
-    show_button = w.secondary_button(SHOW_LABEL, None)
+    replace_button = w.white_button(w.secondary_button(REPLACE_LABEL, None))
+    show_button = w.white_button(w.secondary_button(SHOW_LABEL, None))
     # The viewer button carries a file icon on the right of its text
     show_button.content = w.rrow(
         [
@@ -175,7 +178,7 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
         tight=True,
     )
     banner = w.banner_slot()
-    count_chip = w.neutral_chip("")
+    count_chip = w.solid_chip("")
     table_slot = ft.Container()
     search_box = w.text_input(hint="جستجوی کد یا نام قطعه", width=320)
     # Holds the add or edit panel
@@ -212,15 +215,15 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
                 part["code"],
                 part["name"],
                 w.fmt(len(state["plans"][part["part_id"]])),
-                w.row_button(
-                    "ویرایش",
-                    w.guard(page, lambda e, part=part: start_edit(part)),
-                ),
+                w.edit_button(w.guard(page, lambda e, part=part: start_edit(part))),
             ]
             for part in visible
         ]
         table_slot.content = w.data_table(
-            ["کد قطعه", "نام قطعه", "تعداد مرحله", "عملیات"], rows, full_width=True
+            ["کد قطعه", "نام قطعه", "تعداد مرحله", ""],
+            rows,
+            full_width=True,
+            last_column_left=True,
         )
 
     def on_search(e) -> None:
@@ -256,7 +259,7 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
         steps = state["plans"][part["part_id"]]
         if steps:
             rows = w.draft_rows_for_tree(w.plan_to_draft(steps), state["station_names"])
-            body = build_tree_view(rows, show_status=False)
+            body = build_tree_view(rows, show_status=False, auto_height=True)
         else:
             body = w.empty_state(
                 "برای این قطعه روندی ثبت نشده است",
@@ -266,12 +269,12 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
             "روند تولید قطعه",
             "فقط نمایش؛ روند پس از ثبت قابل ویرایش نیست.",
             body,
-            trailing=w.neutral_chip(f"{w.fmt(len(steps))} مرحله"),
+            trailing=w.solid_chip(f"{w.fmt(len(steps))} مرحله"),
         )
 
     def build_edit_panel(part) -> ft.Control:
         """Edit panel: the rows, a note, the save button and the read-only plan tree."""
-        note = _info_note(EDIT_NOTE)
+        note = w.info_note(EDIT_NOTE)
         form = w.panel(
             "ویرایش قطعه",
             "کد، نام و فایل نقشه‌ی قطعه را به‌روزرسانی کنید.",
@@ -291,39 +294,82 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
     # ------------------------------------------------------------ add panel: plan draft
 
     def show_card(
-        title: str | ft.Control, body: ft.Control, actions: list[ft.Control]
+        title: str | ft.Control,
+        body: ft.Control,
+        actions: list[ft.Control],
+        bottom_padding: int | None = None,
     ) -> None:
-        """Show a popup with the shared look: rounded card, big title, soft padding."""
+        """Show a popup: title and body on white, then a soft footer holding the buttons."""
         if isinstance(title, str):
             title = w.text(title, theme.FS_SECTION_TITLE, True)
+        pad = theme.DIALOG_PADDING
+        top = ft.Container(
+            content=w.col([title, body], spacing=20, tight=True),
+            padding=ft.Padding(
+                left=pad,
+                top=pad,
+                right=pad,
+                bottom=pad if bottom_padding is None else bottom_padding,
+            ),
+        )
+        # The footer spans the full dialog width; the dialog clips its corners
+        footer = ft.Container(
+            content=ft.Row(
+                actions,
+                alignment=ft.MainAxisAlignment.END,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                spacing=10,
+            ),
+            bgcolor=theme.COLOR_SOFT_BG,
+            padding=ft.Padding(left=pad, top=16, right=pad, bottom=16),
+        )
         page.show_dialog(
             ft.AlertDialog(
                 modal=True,
                 bgcolor=theme.COLOR_CARD,
                 shape=ft.RoundedRectangleBorder(radius=theme.DIALOG_RADIUS),
-                title=title,
-                title_padding=ft.Padding(left=28, top=26, right=28, bottom=8),
-                content=ft.Container(content=body, width=theme.DIALOG_WIDTH),
-                content_padding=ft.Padding(left=28, top=8, right=28, bottom=8),
-                actions=actions,
-                actions_alignment=ft.MainAxisAlignment.END,
-                actions_padding=ft.Padding(left=28, top=8, right=28, bottom=24),
+                clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+                content_padding=ft.Padding.all(0),
+                # Flet always builds an (empty) actions area; its default padding
+                # left a white strip under the footer
+                actions_padding=ft.Padding.all(0),
+                content=ft.Container(
+                    content=w.col(
+                        [top, ft.Divider(height=1, color=theme.COLOR_ROW_LINE), footer],
+                        spacing=0,
+                        tight=True,
+                    ),
+                    width=theme.DIALOG_WIDTH,
+                ),
             )
         )
 
     def close_dialog(e) -> None:
         page.pop_dialog()
 
-    def rounded(button):
-        """Give a popup button the larger corner radius of the popups."""
+    def rounded(button, padding: int | None = None):
+        """Give a popup button the popup corner radius, and wider sides if asked."""
         button.style.shape = ft.RoundedRectangleBorder(radius=theme.DIALOG_FIELD_RADIUS)
+        if padding is not None:
+            button.style.padding = ft.Padding(
+                left=padding, top=0, right=padding, bottom=0
+            )
         return button
 
-    def cancel_button() -> ft.Control:
-        return ft.TextButton(
-            content=w.text("انصراف", theme.FS_BODY, True),
-            on_click=w.guard(page, close_dialog),
+    def cancel_button(autofocus: bool = False) -> ft.Control:
+        button = rounded(
+            w.secondary_button(
+                "انصراف", w.guard(page, close_dialog), theme.FIELD_HEIGHT
+            )
         )
+        button.style.bgcolor = theme.COLOR_CARD
+        button.style.side = ft.BorderSide(
+            theme.DIALOG_CANCEL_BORDER, theme.COLOR_PRIMARY
+        )
+        # The default focus tint would make the autofocused button look grey
+        button.style.overlay_color = {ft.ControlState.FOCUSED: ft.Colors.TRANSPARENT}
+        button.autofocus = autofocus
+        return button
 
     def step_by_no(step_no: int) -> dict:
         return next(s for s in state["draft"] if s["step_no"] == step_no)
@@ -335,12 +381,23 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
             rows = w.draft_rows_for_tree(draft, state["station_names"])
             body = w.col(
                 [
-                    w.text(
-                        "برای افزودن فرزند، ویرایش یا حذف، روی یک مرحله کلیک کنید.",
-                        theme.FS_LABEL,
-                        color=theme.COLOR_TEXT_MUTED,
+                    w.info_note(
+                        "برای افزودن فرزند، ویرایش یا حذف، روی یک مرحله کلیک کنید."
                     ),
-                    build_tree_view(rows, show_status=False, on_step_click=on_pick),
+                    # The draft tree sits in its own soft box, like the reference design
+                    ft.Container(
+                        content=build_tree_view(
+                            rows,
+                            show_status=False,
+                            on_step_click=on_pick,
+                            auto_height=True,
+                        ),
+                        bgcolor=theme.COLOR_SOFT_BG,
+                        border=ft.Border.all(1, theme.COLOR_CARD_BORDER),
+                        border_radius=theme.TABLE_RADIUS,
+                        padding=16,
+                        clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+                    ),
                 ],
                 spacing=12,
             )
@@ -363,7 +420,7 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
             "روند تولید قطعه",
             "پیش‌نویس؛ همراه با قطعه ذخیره می‌شود و پس از ثبت قابل ویرایش نیست.",
             body,
-            trailing=w.neutral_chip(f"{w.fmt(len(draft))} مرحله"),
+            trailing=w.solid_chip(f"{w.fmt(len(draft))} مرحله"),
         )
 
     def action_row(icon, label: str, on_click, color: str | None = None) -> ft.Control:
@@ -444,7 +501,9 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
         )
         station_box.expand = True
         station_box.border = _soft_border()
-        desc_box = w.text_input(hint="مثلاً فرزکاری بدنه")
+        desc_box = w.text_input(hint="مثلاً فرزکاری بدنه", multiline=True, min_lines=3)
+        desc_box.height = None
+        desc_box.content_padding = ft.Padding(left=12, top=12, right=12, bottom=12)
         desc_box.border = _soft_border()
         if editing is not None:
             station_box.value = str(editing["workstation_id"])
@@ -505,7 +564,12 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
             body,
             [
                 cancel_button(),
-                rounded(w.primary_button(confirm_label, w.guard(page, on_confirm))),
+                rounded(
+                    w.primary_button(
+                        confirm_label, w.guard(page, on_confirm), theme.FIELD_HEIGHT
+                    ),
+                    theme.DIALOG_PRIMARY_PADDING,
+                ),
             ],
         )
 
@@ -517,11 +581,22 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
             w.remove_with_descendants(state["draft"], step_no)
         )
         if removed == 1:
-            message = f"مرحله‌ی {w.fmt(step_no)} («{station}») از پیش‌نویس حذف می‌شود."
+            message = _rich_text(
+                ("مرحله‌ی ", False),
+                (w.fmt(step_no), True),
+                (" ", False),
+                (f"«{station}»", True),
+                (" از پیش‌نویس حذف می‌شود.", False),
+            )
         else:
-            message = (
-                f"مرحله‌ی {w.fmt(step_no)} («{station}») و {w.fmt(removed - 1)} "
-                "مرحله‌ی زیرمجموعه‌اش (فرزندان و نوه‌ها) از پیش‌نویس حذف می‌شوند."
+            message = _rich_text(
+                ("مرحله‌ی ", False),
+                (w.fmt(step_no), True),
+                (" ", False),
+                (f"«{station}»", True),
+                (" و ", False),
+                (f"{w.fmt(removed - 1)} مرحله‌ی زیرمجموعه‌اش", True),
+                (" (فرزندان و نوه‌ها) از پیش‌نویس حذف می‌شوند.", False),
             )
 
         def on_confirm(e) -> None:
@@ -531,18 +606,21 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
             render_plan()
             page.update()
 
-        delete_button = rounded(w.primary_button("حذف", w.guard(page, on_confirm)))
+        delete_button = rounded(
+            w.primary_button("حذف", w.guard(page, on_confirm), theme.FIELD_HEIGHT),
+            theme.DIALOG_PRIMARY_PADDING,
+        )
         delete_button.style.bgcolor = theme.COLOR_ERROR
         body = w.col(
             [
-                w.text(message, theme.FS_BODY),
-                w.text(
+                message,
+                w.info_note(
                     "برای برگرداندن، مرحله‌ها را باید دوباره اضافه کنید.",
-                    theme.FS_LABEL,
-                    color=theme.COLOR_TEXT_MUTED,
+                    background=theme.COLOR_SOFT_BG,
+                    padding_v=theme.DIALOG_NOTE_PADDING_V,
                 ),
             ],
-            spacing=10,
+            spacing=14,
             tight=True,
         )
         # The badge sits on the right, then the title (rrow: first control on the right)
@@ -559,7 +637,13 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
         title = w.rrow(
             [badge, w.text("حذف مرحله؟", theme.FS_SECTION_TITLE, True)], spacing=14
         )
-        show_card(title, body, [cancel_button(), delete_button])
+        # Cancel has the focus, so a stray Enter never deletes
+        show_card(
+            title,
+            body,
+            [cancel_button(autofocus=True), delete_button],
+            bottom_padding=theme.DIALOG_COMPACT_BOTTOM,
+        )
 
     def on_add_root_click(e) -> None:
         open_step_dialog()
@@ -581,13 +665,11 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
 
     def build_add_panel() -> ft.Control:
         """The full-width panel: three fields, a note, the save button and the draft."""
-        note = w.note_box(ADD_NOTE)
-        note.border = ft.Border.all(1, theme.COLOR_CARD_BORDER)
+        note = w.info_note(ADD_NOTE)
         form = w.panel(
             "افزودن قطعه",
             "کد، نام و فایل نقشه را وارد کنید و روند تولید را بسازید.",
             w.col([banner, add_fields_rows(), note, w.rrow([save_button])], spacing=14),
-            trailing=w.neutral_chip("افزودن"),
         )
         render_plan()
         return w.col([form, plan_slot], spacing=16)
@@ -746,7 +828,9 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
         w.show_toast(page, message)
 
     save_button = w.primary_button(SAVE_LABEL, w.guard(page, on_submit))
-    back_button = w.secondary_button("← بازگشت به قطعات", w.guard(page, on_back))
+    back_button = w.white_button(
+        w.secondary_button("← بازگشت به قطعات", w.guard(page, on_back))
+    )
     add_button = w.primary_button("＋ افزودن قطعه", w.guard(page, open_add))
 
     # ------------------------------------------------------------ layout

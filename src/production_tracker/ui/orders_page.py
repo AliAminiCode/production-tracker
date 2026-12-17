@@ -25,6 +25,12 @@ QUANTITY_BOX_WIDTH = 410
 # Horizontal indent per tree level in the text diagram (the page reads right to left)
 TREE_INDENT = 24
 
+# Size of the plus icon in the intro box (a drawn icon is bolder than a text glyph)
+PLUS_ICON_SIZE = 30
+# Width ratio (form column : step preview); Flet shares the row in these parts
+FORM_WIDTH = 5
+PREVIEW_WIDTH = 3
+
 ROOT_STEP_NOTE = "مرحله‌ی ریشه پس از ثبت سفارش فعال می‌شود؛ سایر مرحله‌ها قفل می‌مانند."
 
 
@@ -180,7 +186,7 @@ def _part_preview(part, steps, station_names: dict[int, str]) -> ft.Control:
         border_radius=theme.TABLE_RADIUS,
         padding=16,
     )
-    return w.col([card, w.note_box(ROOT_STEP_NOTE)], spacing=12)
+    return w.col([card, w.info_note(ROOT_STEP_NOTE)], spacing=12)
 
 
 def build_orders_page(page: ft.Page, api) -> ft.Control:
@@ -300,7 +306,7 @@ def build_orders_page(page: ft.Page, api) -> ft.Control:
     )
     # Small white square with a plus sign, shown at the right end of the intro box
     plus_box = ft.Container(
-        content=w.text("＋", 22, True, theme.COLOR_PRIMARY, align=ft.TextAlign.CENTER),
+        content=ft.Icon(ft.Icons.ADD, size=PLUS_ICON_SIZE, color=theme.COLOR_PRIMARY),
         width=44,
         height=44,
         bgcolor=theme.COLOR_CARD,
@@ -334,12 +340,12 @@ def build_orders_page(page: ft.Page, api) -> ft.Control:
         padding=18,
     )
     # Right column: intro box above the form
-    right_column = w.col([intro_box, form_panel], spacing=16, expand=3)
+    right_column = w.col([intro_box, form_panel], spacing=16, expand=FORM_WIDTH)
     preview_panel = w.panel(
         "روند تولید قطعه",
         "پیش‌نمایش ترتیب مرحله‌ها",
         preview_slot,
-        expand=2,
+        expand=PREVIEW_WIDTH,
     )
     # rrow shows the first control on the right, so the form column stays on the right
     panels = w.rrow(

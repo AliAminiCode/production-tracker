@@ -8,7 +8,7 @@ A tree wider than the space it sits in scrolls sideways and starts at its middle
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import flet as ft
@@ -23,37 +23,95 @@ PERSIAN_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 
 # Visual constants of the tree (card size and gaps are build_tree_view arguments).
 CANVAS_PADDING = 24
-CARD_BGCOLOR = "#FFFFFC"
-CARD_BORDER_COLOR = "#D9D7CF"
+CARD_BGCOLOR = theme.COLOR_CARD
+CARD_BORDER_COLOR = theme.COLOR_CARD_BORDER
 CARD_RADIUS = 8
 CARD_PADDING = 12
 CARD_ROW_SPACING = 4
-CARD_SHADOW_COLOR = "#17000000"
+CARD_SHADOW_COLOR = theme.COLOR_TREE_SHADOW
 CARD_SHADOW_BLUR = 6
 ACCENT_WIDTH = 4
-CHIP_BGCOLOR = "#F1F0EA"
-DIVIDER_COLOR = "#E5E3DB"
-TEXT_COLOR = "#2B2B33"
-MUTED_TEXT_COLOR = "#6F6F78"
-SCRAP_COLOR = "#C2610A"
-CONNECTOR_COLOR = "#5A5A64"
+CHIP_BGCOLOR = theme.COLOR_TREE_CHIP_BG
+CHIP_PADDING_H = 10
+CHIP_PADDING_V = 5
+DIVIDER_COLOR = theme.COLOR_ROW_LINE
+TEXT_COLOR = theme.COLOR_TREE_TEXT
+MUTED_TEXT_COLOR = theme.COLOR_TREE_TEXT_MUTED
+SCRAP_COLOR = theme.COLOR_TREE_SCRAP
+# Neutral bar on the right edge of a card without a status (plan tree)
+PLAN_BAR_COLOR = theme.COLOR_TREE_PLAN_BAR
+CONNECTOR_COLOR = theme.COLOR_TREE_CONNECTOR
 CONNECTOR_WIDTH = 2
 FONT_SIZE_CHIP = 10
 FONT_SIZE_BADGE = 10
 FONT_SIZE_WORKSTATION = 15
 FONT_SIZE_DESCRIPTION = 12
 FONT_SIZE_DETAIL = 10.5
-STATUS_COLORS: dict[str, str] = {
-    "locked": "#6E6E76",
-    "active": "#1D5FA8",
-    "done": "#1F6B45",
-}
-# (background, text) of the soft status badge on a card
-STATUS_BADGE_COLORS: dict[str, tuple[str, str]] = {
-    "locked": ("#ECEAE5", "#55555D"),
-    "active": ("#E6EEFA", "#1D5FA8"),
-    "done": ("#E3F1E9", "#1F6B45"),
-}
+# Cards that fit their content: Flet cannot measure text before it is drawn, so the
+# height is estimated. Fixed part = padding, step chip, workstation name, row gaps.
+PLAN_CARD_FIXED_HEIGHT = 86
+PLAN_LINE_HEIGHT = FONT_SIZE_DESCRIPTION * 1.6
+# Average width of a Persian character as a share of the font size
+PLAN_CHAR_WIDTH_RATIO = 0.5
+
+
+def _wrapped_lines(text: str, width: float) -> int:
+    """Estimate how many lines a description takes in a box `width` wide (at least 1)."""
+    chars_per_line = max(
+        1, int(width / (FONT_SIZE_DESCRIPTION * PLAN_CHAR_WIDTH_RATIO))
+    )
+    lines = 1
+    used = 0
+    for word in text.split():
+        if used == 0:
+            used = len(word)
+        elif used + 1 + len(word) <= chars_per_line:
+            used += 1 + len(word)
+        else:
+            lines += 1
+            used = len(word)
+        # A word longer than a line is broken over several lines
+        if used > chars_per_line:
+            lines += (used - 1) // chars_per_line
+            used = used % chars_per_line or chars_per_line
+    return lines
+
+
+def plan_card_height(description: str, node_width: float) -> float:
+    """Estimated height of a card without a status: fixed parts plus the description."""
+    text_width = node_width - 2 * CARD_PADDING - ACCENT_WIDTH
+    return PLAN_CARD_FIXED_HEIGHT + _wrapped_lines(description, text_width) * (
+        PLAN_LINE_HEIGHT
+    )
+
+
+def _stack_rows(
+    positions: Positions,
+    heights: Mapping[int, float],
+    row_height: float,
+    v_gap: float,
+) -> tuple[Positions, float]:
+    """Re-stack the rows of a layout so each row is as tall as its tallest card.
+
+    `positions` came from a layout whose rows are `row_height` apart (card height
+    plus gap). Returns the new positions (x is kept, cards are top-aligned in their
+    row) and the total height of the tree.
+    """
+    depth_of = {
+        step_no: round(y / row_height) for step_no, (_x, y) in positions.items()
+    }
+    row_heights: dict[int, float] = {}
+    for step_no, depth in depth_of.items():
+        row_heights[depth] = max(row_heights.get(depth, 0), heights[step_no])
+    tops: dict[int, float] = {}
+    top = 0.0
+    for depth in sorted(row_heights):
+        tops[depth] = top
+        top += row_heights[depth] + v_gap
+    stacked = {
+        step_no: (x, tops[depth_of[step_no]]) for step_no, (x, _y) in positions.items()
+    }
+    return stacked, top - v_gap
 
 
 def centered_scroll_offset(content_width: float, viewport_width: float) -> float:
@@ -69,6 +127,7 @@ def build_tree_view(
     v_gap: float = 64,
     on_step_click: Callable[[int], None] | None = None,
     show_status: bool = True,
+    auto_height: bool = False,
 ) -> ft.Control:
     """Build a two-layer tree: connector canvas below, step cards above.
 
@@ -78,20 +137,39 @@ def build_tree_view(
     With ``show_status=False`` the cards show only the step number, workstation and
     description, and the rows need no ``status`` key (a plan without an order).
 
+    With ``auto_height=True`` (only for cards without a status) every card is as tall
+    as its description needs and ``node_height`` is ignored; each row of the tree is
+    as tall as its tallest card. Otherwise all cards have the height ``node_height``.
+
     The tree is exactly as large as its layout. When it is wider than the space it
     sits in, it scrolls sideways and starts centered; a narrower tree stays centered.
     """
+    if auto_height and show_status:
+        raise ValueError("auto_height is only for cards without a status")
     if show_status:
         _validate_statuses(steps)
-    positions, width, height = compute_layout(
-        steps, node_width, node_height, h_gap, v_gap
-    )
+    if auto_height:
+        heights = {
+            step["step_no"]: plan_card_height(step["description"], node_width)
+            for step in steps
+        }
+        # Lay out with the tallest card, then stack the rows by their real heights.
+        row_height = max(heights.values()) + v_gap
+        positions, width, _ = compute_layout(
+            steps, node_width, row_height - v_gap, h_gap, v_gap
+        )
+        positions, height = _stack_rows(positions, heights, row_height, v_gap)
+    else:
+        heights = {step["step_no"]: node_height for step in steps}
+        positions, width, height = compute_layout(
+            steps, node_width, node_height, h_gap, v_gap
+        )
     padding = CANVAS_PADDING
     stack_width = width + 2 * padding
     stack_height = height + 2 * padding
 
     canvas = cv.Canvas(
-        shapes=_build_connectors(steps, positions, node_width, node_height),
+        shapes=_build_connectors(steps, positions, node_width, heights),
         width=stack_width,
         height=stack_height,
     )
@@ -100,9 +178,10 @@ def build_tree_view(
             step,
             positions[step["step_no"]],
             node_width,
-            node_height,
+            heights[step["step_no"]],
             on_step_click,
             show_status,
+            fit_description=auto_height,
         )
         for step in steps
     ]
@@ -146,7 +225,7 @@ def _build_connectors(
     steps: Sequence[Step],
     positions: Positions,
     node_width: float,
-    node_height: float,
+    heights: Mapping[int, float],
 ) -> list[cv.Path]:
     """Draw square elbow connectors from every parent down to its children."""
     # Must equal the offset used in _build_card, or the lines miss the cards.
@@ -166,7 +245,7 @@ def _build_connectors(
     for parent_no, kids in children.items():
         parent_x, parent_y = positions[parent_no]
         start_x = parent_x + node_width / 2 + padding
-        start_y = parent_y + node_height + padding
+        start_y = parent_y + heights[parent_no] + padding
         child_top = positions[kids[0]["step_no"]][1] + padding
         child_xs = [
             positions[kid["step_no"]][0] + node_width / 2 + padding for kid in kids
@@ -211,12 +290,13 @@ def _build_card(
     node_height: float,
     on_step_click: Callable[[int], None] | None,
     show_status: bool,
+    fit_description: bool = False,
 ) -> ft.Container:
-    """Build one absolutely positioned step card; the status accent is optional."""
+    """Build one absolutely positioned step card; the bar is the status accent or neutral."""
     # Must equal the offset used in _build_connectors, or the lines miss the cards.
     padding = CANVAS_PADDING
-    # None means "no status": no badge, no accent bar and no recorded values
-    accent = STATUS_COLORS[step["status"]] if show_status else None
+    # None means "no status": no badge, no status color and no recorded values
+    accent = theme.STATUS_COLORS[step["status"]] if show_status else None
     rows: list[ft.Control] = [
         _card_header(step, accent),
         _text(
@@ -229,7 +309,7 @@ def _build_card(
             step["description"],
             size=FONT_SIZE_DESCRIPTION,
             color=MUTED_TEXT_COLOR,
-            max_lines=2,
+            max_lines=None if fit_description else 2,
         ),
     ]
     if show_status and step["status"] == "done":
@@ -254,8 +334,10 @@ def _build_card(
             expand=True,
         )
     ]
-    if accent is not None:
-        row_controls.append(ft.Container(width=ACCENT_WIDTH, bgcolor=accent))
+    # Same bar as a status card; a plan card gets the neutral color. The card clips
+    # it, so its outer corners follow the card and its inner edge stays straight.
+    bar_color = accent if accent is not None else PLAN_BAR_COLOR
+    row_controls.append(ft.Container(width=ACCENT_WIDTH, bgcolor=bar_color))
 
     x, y = position
     return ft.Container(
@@ -285,7 +367,9 @@ def _build_card(
 def _card_header(step: Step, accent: str | None) -> ft.Row:
     """Build the step chip (right) and, when accent is set, the status badge (left)."""
     chip = ft.Container(
-        padding=ft.Padding.symmetric(horizontal=8, vertical=3),
+        padding=ft.Padding.symmetric(
+            horizontal=CHIP_PADDING_H, vertical=CHIP_PADDING_V
+        ),
         bgcolor=CHIP_BGCOLOR,
         border_radius=6,
         content=_text(
@@ -301,7 +385,7 @@ def _card_header(step: Step, accent: str | None) -> ft.Row:
             alignment=ft.MainAxisAlignment.END,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         )
-    badge_bg, badge_text = STATUS_BADGE_COLORS[step["status"]]
+    badge_bg, badge_text = theme.STATUS_BADGE_COLORS[step["status"]]
     dot = ft.Container(width=5, height=5, bgcolor=accent, border_radius=3)
     badge = ft.Container(
         padding=ft.Padding.symmetric(horizontal=9, vertical=3),

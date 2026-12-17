@@ -212,8 +212,20 @@ def rrow(
 
 
 def page_column(controls: list[ft.Control]) -> ft.Column:
-    """Root of a page: scrolls vertically when the content is taller than the window."""
-    return col(controls, spacing=16, scroll=ft.ScrollMode.AUTO, expand=True)
+    """Root of a page: scrolls vertically when the content is taller than the window.
+
+    The first control is the page heading. It gets extra room above and below, so the
+    heading is not squeezed against the window edge or the first panel, while its own
+    lines (eyebrow, title, subtitle) keep their tight spacing.
+    """
+    space = theme.PAGE_HEADING_SPACE
+    heading = ft.Container(
+        content=controls[0],
+        padding=ft.Padding(left=0, top=space, right=0, bottom=space),
+    )
+    return col(
+        [heading, *controls[1:]], spacing=16, scroll=ft.ScrollMode.AUTO, expand=True
+    )
 
 
 def page_title(eyebrow: str, title: str, subtitle: str) -> ft.Control:
@@ -233,14 +245,18 @@ def panel(
     subtitle: str,
     body: ft.Control,
     trailing: ft.Control | None = None,
+    roomy: bool = False,
     **kwargs,
 ) -> ft.Container:
-    """A white card with a title row (optional chip beside the title) and a body."""
+    """A white card with a title row (optional chip beside the title) and a body.
+
+    roomy=True gives the card wider padding and gaps (used by the side form panels).
+    """
     # The optional chip sits right next to the title, subtitle below both
-    title_row = rrow(
-        [text(title, theme.FS_PANEL_TITLE, True)] + ([trailing] if trailing else []),
-        spacing=10,
-    )
+    title_items: list[ft.Control] = [text(title, theme.FS_PANEL_TITLE, True)]
+    if trailing is not None:
+        title_items.append(trailing)
+    title_row = rrow(title_items, spacing=10)
     header = col(
         [title_row, text(subtitle, theme.FS_SMALL, color=theme.COLOR_TEXT_MUTED)],
         spacing=2,
@@ -248,12 +264,12 @@ def panel(
     return ft.Container(
         content=col(
             [header, ft.Divider(height=1, color=theme.COLOR_ROW_LINE), body],
-            spacing=12,
+            spacing=16 if roomy else 12,
         ),
         bgcolor=theme.COLOR_CARD,
         border=ft.Border.all(1, theme.COLOR_CARD_BORDER),
         border_radius=theme.CARD_RADIUS,
-        padding=18,
+        padding=23 if roomy else 18,
         **kwargs,
     )
 
@@ -263,12 +279,7 @@ def panel(
 
 def status_badge(status: str) -> ft.Container:
     """Soft pill for done / active / locked: tinted background, colored text."""
-    styles = {
-        "done": (theme.COLOR_SUCCESS_BG, theme.COLOR_DONE),
-        "active": (theme.COLOR_ACTIVE_BG, theme.COLOR_ACTIVE),
-        "locked": (theme.COLOR_LOCKED_BG, theme.COLOR_TEXT_MUTED),
-    }
-    background, foreground = styles[status]
+    background, foreground = theme.STATUS_BADGE_COLORS[status]
     return ft.Container(
         content=text(theme.STATUS_LABELS[status], theme.FS_BADGE, True, foreground),
         bgcolor=background,
@@ -298,6 +309,16 @@ def neutral_chip(label: str) -> ft.Container:
     )
 
 
+def solid_chip(label: str) -> ft.Container:
+    """Teal-tinted count label with dark teal text (e.g. '3 اپراتور' in a list panel)."""
+    return ft.Container(
+        content=text(label, theme.FS_SMALL, False, theme.COLOR_COUNT_CHIP_TEXT),
+        bgcolor=theme.COLOR_COUNT_CHIP_BG,
+        border_radius=12,
+        padding=ft.Padding(left=10, top=3, right=10, bottom=3),
+    )
+
+
 def note_box(message: str) -> ft.Container:
     """Small explanatory note in a soft rounded box (under a table)."""
     return ft.Container(
@@ -306,6 +327,27 @@ def note_box(message: str) -> ft.Container:
         border_radius=theme.TABLE_RADIUS,
         padding=ft.Padding(left=14, top=10, right=14, bottom=10),
     )
+
+
+def info_note(
+    message: str, background: str | None = None, padding_v: int | None = None
+) -> ft.Container:
+    """A bordered note box with a small info icon on the right, level with the first line."""
+    note = note_box(message)
+    note.border = ft.Border.all(1, theme.COLOR_CARD_BORDER)
+    if background is not None:
+        note.bgcolor = background
+    if padding_v is not None:
+        note.padding = ft.Padding(left=14, top=padding_v, right=14, bottom=padding_v)
+    note.content = rrow(
+        [
+            ft.Icon(ft.Icons.INFO_OUTLINE, size=15, color=theme.COLOR_TEXT_MUTED),
+            ft.Container(content=note.content, expand=True),
+        ],
+        spacing=10,
+        vertical_alignment=ft.CrossAxisAlignment.START,
+    )
+    return note
 
 
 def empty_state(title: str, message: str) -> ft.Container:
@@ -348,10 +390,23 @@ def primary_button(
     )
 
 
-def secondary_button(label: str, on_click, height: int = theme.FIELD_HEIGHT):
-    """Outlined teal button (height 44, same as the fields)."""
+def secondary_button(
+    label: str, on_click, height: int = theme.FIELD_HEIGHT, icon: str | None = None
+):
+    """Outlined teal button (height 44, same as the fields).
+
+    With `icon` the icon sits on the right of the label (the page reads right to left).
+    """
+    caption = text(label, theme.FS_BODY, True, theme.COLOR_PRIMARY)
+    content = caption
+    if icon is not None:
+        content = rrow(
+            [ft.Icon(icon, size=18, color=theme.COLOR_PRIMARY), caption],
+            spacing=8,
+            tight=True,
+        )
     return ft.OutlinedButton(
-        content=text(label, theme.FS_BODY, True, theme.COLOR_PRIMARY),
+        content=content,
         on_click=on_click,
         height=height,
         style=ft.ButtonStyle(
@@ -361,25 +416,47 @@ def secondary_button(label: str, on_click, height: int = theme.FIELD_HEIGHT):
     )
 
 
-def row_button(label: str, on_click) -> ft.OutlinedButton:
-    """Small outlined button for the actions column of a table row (height 34)."""
+def white_button(button: ft.OutlinedButton) -> ft.OutlinedButton:
+    """Give an outlined button a white background (for use on the grey page)."""
+    button.style.bgcolor = theme.COLOR_CARD
+    return button
+
+
+def row_button(label: str, on_click, icon: str | None = None) -> ft.OutlinedButton:
+    """Small outlined button for the actions column of a table row (height 34).
+
+    With `icon` the icon sits on the right of the label (the page reads right to left).
+    """
+    caption = text(label, theme.FS_LABEL, True, theme.COLOR_PRIMARY)
+    content = caption
+    if icon is not None:
+        content = rrow(
+            [ft.Icon(icon, size=16, color=theme.COLOR_PRIMARY), caption],
+            spacing=6,
+            tight=True,
+        )
     return ft.OutlinedButton(
-        content=text(label, theme.FS_LABEL, True, theme.COLOR_PRIMARY),
+        content=content,
         on_click=on_click,
         height=theme.BUTTON_SMALL_HEIGHT,
         style=ft.ButtonStyle(
-            side=ft.BorderSide(1, "#730F6E6E"),
+            side=ft.BorderSide(1, theme.COLOR_PRIMARY_SOFT),
             padding=ft.Padding(left=14, top=0, right=14, bottom=0),
             shape=ft.RoundedRectangleBorder(radius=theme.FIELD_RADIUS),
         ),
     )
 
 
+def edit_button(on_click) -> ft.OutlinedButton:
+    """The "ویرایش" row button of every definition table: pencil icon + caption."""
+    return row_button("ویرایش", on_click, ft.Icons.EDIT_OUTLINED)
+
+
 # ---------------------------------------------------------------- inputs
 
 
-def _input_border() -> dict:
-    """Border of TextField/Dropdown: grey normally, thicker teal while focused.
+def _input_border(color: str = theme.COLOR_FIELD_BORDER) -> dict:
+    """Border of TextField/Dropdown: `color` normally, thicker teal while focused.
 
     Flet 1.x takes a dict keyed by control state instead of the old
     border_color / focused_border_color / border_radius properties.
@@ -387,22 +464,13 @@ def _input_border() -> dict:
     return {
         ft.ControlState.DEFAULT: ft.OutlineInputBorder(
             border_radius=theme.FIELD_RADIUS,
-            side=ft.BorderSide(1, theme.COLOR_FIELD_BORDER),
+            side=ft.BorderSide(1, color),
         ),
         ft.ControlState.FOCUSED: ft.OutlineInputBorder(
             border_radius=theme.FIELD_RADIUS,
             side=ft.BorderSide(2, theme.COLOR_PRIMARY),
         ),
     }
-
-
-def _flat_border() -> dict:
-    """No visible border: used when the dropdown sits inside a bar that has its own."""
-    none = ft.OutlineInputBorder(
-        border_radius=theme.FIELD_RADIUS,
-        side=ft.BorderSide(0, ft.Colors.TRANSPARENT),
-    )
-    return {ft.ControlState.DEFAULT: none, ft.ControlState.FOCUSED: none}
 
 
 def text_input(
@@ -437,28 +505,41 @@ def dropdown(
     width: int = 300,
     bold: bool = False,
     rtl: bool = False,
-    flat: bool = False,
+    border_color: str = theme.COLOR_FIELD_BORDER,
+    text_size: int = theme.FS_BODY,
+    content_padding: ft.Padding | None = None,
 ) -> ft.Dropdown:
     """A styled Dropdown. The selected value is the option key (a string).
 
     rtl=True right-aligns the chosen text (Persian reads from the right).
-    flat=True removes the border (the station bar draws its own).
+    border_color sets the resting border color (grey by default); text_size is the
+    font size of the chosen value and of the options; content_padding sets the space
+    inside the field (smaller vertical padding makes it lower).
+
+    Every dropdown is a right-to-left control, so Flutter puts the chevron on the
+    left edge of the field (the usual place for it in a Persian layout).
     """
     align_options = {"text_align": ft.TextAlign.RIGHT} if rtl else {}
     # bold=True makes the chosen value bold (the station box in the design)
     value_style = ft.TextStyle(
+        size=text_size,
         font_family=theme.FONT_FAMILY_BOLD if bold else theme.FONT_FAMILY,
         weight=ft.FontWeight.W_700 if bold else ft.FontWeight.W_400,
         color=theme.COLOR_TEXT,
     )
+    padding_options = (
+        {} if content_padding is None else {"content_padding": content_padding}
+    )
     return ft.Dropdown(
         text_style=value_style,
         **align_options,
+        **padding_options,
         hint_text=hint,
         options=dropdown_options(pairs),
         width=width,
-        text_size=theme.FS_BODY,
-        border=_flat_border() if flat else _input_border(),
+        text_size=text_size,
+        border=_input_border(border_color),
+        rtl=True,
     )
 
 
@@ -508,9 +589,9 @@ def clear_errors(errors: list[ft.Container]) -> None:
 # ---------------------------------------------------------------- tables
 
 
-def _right_cell(content: ft.Control) -> ft.Container:
-    """Right-align a cell's content inside its column (Persian reads from the right)."""
-    return ft.Container(content=content, alignment=ft.Alignment(1, 0))
+def _cell(content: ft.Control, left: bool = False) -> ft.Container:
+    """Align a cell's content inside its column (right for Persian, left if asked)."""
+    return ft.Container(content=content, alignment=ft.Alignment(-1 if left else 1, 0))
 
 
 def data_table(
@@ -518,6 +599,7 @@ def data_table(
     rows: list[list[object]],
     full_width: bool = False,
     row_height: int = theme.TABLE_ROW_HEIGHT,
+    last_column_left: bool = False,
 ) -> ft.Container:
     """DataTable shown right-to-left in a rounded, bordered box.
 
@@ -525,16 +607,24 @@ def data_table(
     into Text) or ready-made controls. full_width=True stretches the columns over the
     whole box; otherwise the table keeps its natural width and scrolls sideways, which
     suits tables with many columns. Rows are at least `row_height` high and grow with
-    their content.
+    their content. last_column_left=True puts the content of the leftmost column (the
+    last header) at the left edge, which is where action buttons belong.
     """
     # A DataTable header lays its label out in a Row, so a right-aligned Container is not
     # enough: heading_row_alignment makes the Row itself end at the right.
     columns = [
         ft.DataColumn(
-            label=_right_cell(text(h, theme.FS_SMALL, True, theme.COLOR_TEXT_MUTED)),
-            heading_row_alignment=ft.MainAxisAlignment.END,
+            label=_cell(
+                text(h, theme.FS_SMALL, True, theme.COLOR_TEXT_MUTED),
+                left=last_column_left and index == 0,
+            ),
+            heading_row_alignment=(
+                ft.MainAxisAlignment.START
+                if last_column_left and index == 0
+                else ft.MainAxisAlignment.END
+            ),
         )
-        for h in reversed(headers)
+        for index, h in enumerate(reversed(headers))
     ]
     data_rows = []
     for cells in rows:
@@ -542,7 +632,12 @@ def data_table(
             c if isinstance(c, ft.Control) else text(c, theme.FS_LABEL) for c in cells
         ]
         data_rows.append(
-            ft.DataRow(cells=[ft.DataCell(_right_cell(c)) for c in reversed(controls)])
+            ft.DataRow(
+                cells=[
+                    ft.DataCell(_cell(c, left=last_column_left and index == 0))
+                    for index, c in enumerate(reversed(controls))
+                ]
+            )
         )
     table = ft.DataTable(
         columns=columns,
