@@ -1,6 +1,12 @@
 """Tests of the sample data from seed.py: definitions and sample orders."""
 
-from production_tracker import config, db, seed, services
+from pathlib import Path
+
+from production_tracker import db, seed, services
+
+# The sample drawings that git ships. Found from this file, not from config.toml,
+# so the test does not depend on PRODUCTION_TRACKER_CONFIG or on the config paths.
+SAMPLE_DRAWINGS_DIR = Path(__file__).resolve().parents[1] / "drawings"
 
 
 def test_populate_definitions_creates_expected_rows(conn):
@@ -28,7 +34,7 @@ def test_sample_drawing_files_exist(conn):
     seed.populate_definitions(conn)
 
     for part in db.list_parts(conn):
-        assert (config.DRAWINGS_DIR / part["drawing_pdf_path"]).is_file()
+        assert (SAMPLE_DRAWINGS_DIR / part["drawing_pdf_path"]).is_file()
 
 
 def _station_id(conn, name):
