@@ -169,7 +169,7 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
         [
             ft.Icon(
                 ft.Icons.INSERT_DRIVE_FILE_OUTLINED,
-                size=18,
+                size=theme.ICON_SIZE,
                 color=theme.COLOR_PRIMARY,
             ),
             w.text(SHOW_LABEL, theme.FS_BODY, True, theme.COLOR_PRIMARY),
@@ -180,7 +180,9 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
     banner = w.banner_slot()
     count_chip = w.solid_chip("")
     table_slot = ft.Container()
-    search_box = w.text_input(hint="جستجوی کد یا نام قطعه", width=320)
+    search_box = w.text_input(
+        hint="جستجوی کد یا نام قطعه", width=theme.SEARCH_BOX_WIDTH
+    )
     # Holds the add or edit panel
     panel_slot = w.col([], visible=False)
     # Plan panel of add mode; render_plan() refills it after every change
@@ -321,7 +323,12 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
                 spacing=10,
             ),
             bgcolor=theme.COLOR_SOFT_BG,
-            padding=ft.Padding(left=pad, top=16, right=pad, bottom=16),
+            padding=ft.Padding(
+                left=pad,
+                top=theme.DIALOG_FOOTER_PADDING_V,
+                right=pad,
+                bottom=theme.DIALOG_FOOTER_PADDING_V,
+            ),
         )
         page.show_dialog(
             ft.AlertDialog(

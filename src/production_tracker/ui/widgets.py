@@ -277,6 +277,13 @@ def panel(
 # ---------------------------------------------------------------- badges and states
 
 
+def chip_padding() -> ft.Padding:
+    """Inner padding shared by every chip and badge."""
+    return ft.Padding.symmetric(
+        horizontal=theme.CHIP_PADDING_H, vertical=theme.CHIP_PADDING_V
+    )
+
+
 def status_badge(status: str) -> ft.Container:
     """Soft pill for done / active / locked: tinted background, colored text."""
     background, foreground = theme.STATUS_BADGE_COLORS[status]
@@ -284,7 +291,7 @@ def status_badge(status: str) -> ft.Container:
         content=text(theme.STATUS_LABELS[status], theme.FS_BADGE, True, foreground),
         bgcolor=background,
         border_radius=10,
-        padding=ft.Padding(left=10, top=3, right=10, bottom=3),
+        padding=chip_padding(),
     )
 
 
@@ -294,8 +301,8 @@ def chip(label: str) -> ft.Container:
         content=text(label, theme.FS_SMALL, True, theme.COLOR_PRIMARY_DARK),
         bgcolor=theme.COLOR_SELECTED_BG,
         border=ft.Border.all(1, theme.COLOR_PRIMARY),
-        border_radius=12,
-        padding=ft.Padding(left=10, top=3, right=10, bottom=3),
+        border_radius=theme.CHIP_RADIUS,
+        padding=chip_padding(),
     )
 
 
@@ -304,8 +311,8 @@ def neutral_chip(label: str) -> ft.Container:
     return ft.Container(
         content=text(label, theme.FS_SMALL, False, theme.COLOR_TEXT_MUTED),
         bgcolor=theme.COLOR_LOCKED_BG,
-        border_radius=12,
-        padding=ft.Padding(left=10, top=3, right=10, bottom=3),
+        border_radius=theme.CHIP_RADIUS,
+        padding=chip_padding(),
     )
 
 
@@ -314,8 +321,8 @@ def solid_chip(label: str) -> ft.Container:
     return ft.Container(
         content=text(label, theme.FS_SMALL, False, theme.COLOR_COUNT_CHIP_TEXT),
         bgcolor=theme.COLOR_COUNT_CHIP_BG,
-        border_radius=12,
-        padding=ft.Padding(left=10, top=3, right=10, bottom=3),
+        border_radius=theme.CHIP_RADIUS,
+        padding=chip_padding(),
     )
 
 
@@ -341,7 +348,11 @@ def info_note(
         note.padding = ft.Padding(left=14, top=padding_v, right=14, bottom=padding_v)
     note.content = rrow(
         [
-            ft.Icon(ft.Icons.INFO_OUTLINE, size=15, color=theme.COLOR_TEXT_MUTED),
+            ft.Icon(
+                ft.Icons.INFO_OUTLINE,
+                size=theme.INFO_ICON_SIZE,
+                color=theme.COLOR_TEXT_MUTED,
+            ),
             ft.Container(content=note.content, expand=True),
         ],
         spacing=10,
@@ -401,7 +412,7 @@ def secondary_button(
     content = caption
     if icon is not None:
         content = rrow(
-            [ft.Icon(icon, size=18, color=theme.COLOR_PRIMARY), caption],
+            [ft.Icon(icon, size=theme.ICON_SIZE, color=theme.COLOR_PRIMARY), caption],
             spacing=8,
             tight=True,
         )
@@ -431,7 +442,10 @@ def row_button(label: str, on_click, icon: str | None = None) -> ft.OutlinedButt
     content = caption
     if icon is not None:
         content = rrow(
-            [ft.Icon(icon, size=16, color=theme.COLOR_PRIMARY), caption],
+            [
+                ft.Icon(icon, size=theme.ICON_SIZE_SMALL, color=theme.COLOR_PRIMARY),
+                caption,
+            ],
             spacing=6,
             tight=True,
         )
@@ -489,7 +503,9 @@ def text_input(
         filled=True,
         bgcolor=theme.COLOR_CARD,
         border=_input_border(),
-        content_padding=ft.Padding(left=12, top=0, right=12, bottom=0),
+        content_padding=ft.Padding.symmetric(
+            horizontal=theme.FIELD_PADDING_H, vertical=0
+        ),
         **kwargs,
     )
 
@@ -555,7 +571,7 @@ def labeled_field(
     error = ft.Container(
         content=text("", theme.FS_SMALL, False, theme.COLOR_ERROR),
         bgcolor=theme.COLOR_ERROR_BG,
-        border_radius=6,
+        border_radius=theme.SMALL_RADIUS,
         padding=ft.Padding(left=8, top=4, right=8, bottom=4),
         visible=False,
     )
@@ -675,7 +691,7 @@ def show_toast(page: ft.Page, message: str, kind: str = "success") -> None:
         ft.SnackBar(
             content=text(message, theme.FS_BODY, False, theme.COLOR_ON_DARK),
             bgcolor=background,
-            duration=3500,
+            duration=theme.TOAST_DURATION_MS,
         )
     )
 

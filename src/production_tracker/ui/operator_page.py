@@ -29,13 +29,6 @@ TIME_MESSAGE = "ساعت وارد شده معتبر نیست."
 COLON_MESSAGE = "در ساعت فقط یک بار می‌توان از «:» استفاده کرد."
 CHAR_MESSAGE = "این کاراکتر در این فیلد پشتیبانی نمی‌شود."
 ALLOWED_TIME_CHARS = frozenset("0123456789:")
-# Left and right padding of the drawing button (the Material default is 24)
-DRAWING_BUTTON_PADDING = 28
-# Station dropdown: width, inner top and bottom padding (lower = shorter field), and the
-# gap between the "ایستگاه کاری" label and the field
-STATION_BOX_WIDTH = 370
-STATION_BOX_PAD_V = 9
-STATION_LABEL_GAP = 6
 
 
 def _readonly_box(content: ft.Control) -> ft.Container:
@@ -46,7 +39,7 @@ def _readonly_box(content: ft.Control) -> ft.Container:
         bgcolor=theme.COLOR_SOFT_BG,
         border=ft.Border.all(1, theme.COLOR_CARD_BORDER),
         border_radius=theme.FIELD_RADIUS,
-        padding=ft.Padding(left=12, top=0, right=12, bottom=0),
+        padding=ft.Padding.symmetric(horizontal=theme.FIELD_PADDING_H, vertical=0),
         alignment=ft.Alignment(1, 0),
     )
 
@@ -73,7 +66,9 @@ def _datetime_field(page: ft.Page, label: str):
         ltr=True,
         hint="HH:MM",
         expand=True,
-        prefix_icon=ft.Icon(ft.Icons.SCHEDULE, size=18, color=theme.COLOR_TEXT_MUTED),
+        prefix_icon=ft.Icon(
+            ft.Icons.SCHEDULE, size=theme.ICON_SIZE, color=theme.COLOR_TEXT_MUTED
+        ),
     )
     last_valid = {"text": ""}
 
@@ -117,7 +112,7 @@ def _datetime_field(page: ft.Page, label: str):
             [
                 ft.Icon(
                     ft.Icons.CALENDAR_MONTH_OUTLINED,
-                    size=18,
+                    size=theme.ICON_SIZE,
                     color=theme.COLOR_TEXT_MUTED,
                 ),
                 date_text,
@@ -129,7 +124,7 @@ def _datetime_field(page: ft.Page, label: str):
         bgcolor=theme.COLOR_CARD,
         border=ft.Border.all(1, theme.COLOR_FIELD_BORDER),
         border_radius=theme.FIELD_RADIUS,
-        padding=ft.Padding(left=12, top=0, right=12, bottom=0),
+        padding=ft.Padding.symmetric(horizontal=theme.FIELD_PADDING_H, vertical=0),
         ink=True,
         on_click=w.guard(page, open_picker),
     )
@@ -402,7 +397,7 @@ def build_operator_page(page: ft.Page, api) -> ft.Control:
         # Job summary in two halves: texts on the right, drawing button on the left
         info_column = w.col(
             [
-                w.text(job["part_name"], 17, True),
+                w.text(job["part_name"], theme.FS_JOB_TITLE, True),
                 w.text(
                     # The English part code is isolated so it cannot reorder the line
                     w.rtl_line(
@@ -431,8 +426,8 @@ def build_operator_page(page: ft.Page, api) -> ft.Control:
             )
         )
         # Wider than the default so the icon and the label are not cramped
-        drawing_button.style.padding = ft.Padding(
-            left=DRAWING_BUTTON_PADDING, top=0, right=DRAWING_BUTTON_PADDING, bottom=0
+        drawing_button.style.padding = ft.Padding.symmetric(
+            horizontal=theme.DRAWING_BUTTON_PADDING, vertical=0
         )
         drawing_column = ft.Row(
             [drawing_button],
@@ -497,20 +492,20 @@ def build_operator_page(page: ft.Page, api) -> ft.Control:
     station_box = w.dropdown(
         "انتخاب ایستگاه",
         [],
-        width=STATION_BOX_WIDTH,
+        width=theme.STATION_BOX_WIDTH,
         bold=True,
         rtl=True,
         border_color=theme.COLOR_TEXT,
         text_size=theme.FS_LABEL,
-        content_padding=ft.Padding(
-            left=12, top=STATION_BOX_PAD_V, right=12, bottom=STATION_BOX_PAD_V
+        content_padding=ft.Padding.symmetric(
+            horizontal=theme.FIELD_PADDING_H, vertical=theme.STATION_BOX_PAD_V
         ),
     )
     # Blue pill at the left end of the station bar; refresh() fills its text
     active_count_chip = ft.Container(
         content=w.text("", theme.FS_SMALL, True, theme.COLOR_ACTIVE),
         bgcolor=theme.COLOR_ACTIVE_BG,
-        border_radius=12,
+        border_radius=theme.CHIP_RADIUS,
         padding=ft.Padding(left=12, top=4, right=12, bottom=4),
     )
     jobs_slot = ft.Container()
@@ -605,7 +600,7 @@ def build_operator_page(page: ft.Page, api) -> ft.Control:
             w.text("ایستگاه کاری", theme.FS_SMALL, color=theme.COLOR_TEXT_MUTED),
             station_box,
         ],
-        spacing=STATION_LABEL_GAP,
+        spacing=theme.STATION_LABEL_GAP,
         tight=True,
         horizontal_alignment=ft.CrossAxisAlignment.END,
     )

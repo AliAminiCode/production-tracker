@@ -77,7 +77,7 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
     mode_chip = w.neutral_chip("")
     count_chip = w.solid_chip("")
     table_slot = ft.Container()
-    search_box = w.text_input(hint="جستجوی نام اپراتور", width=320)
+    search_box = w.text_input(hint="جستجوی نام اپراتور", width=theme.SEARCH_BOX_WIDTH)
     # Holds the form panel; a Column stretches the panel to the slot's full width
     form_slot = w.col([], visible=False)
 

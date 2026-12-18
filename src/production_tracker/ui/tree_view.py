@@ -17,23 +17,23 @@ import flet.canvas as cv
 from production_tracker.ui import theme, trace
 from production_tracker.ui.tree_layout import Positions, Step, compute_layout
 
-FONT_FAMILY_FALLBACK: list[str] = ["Segoe UI"]
+FONT_FAMILY_FALLBACK: list[str] = theme.FONT_FALLBACK
 
 PERSIAN_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 
 # Visual constants of the tree (card size and gaps are build_tree_view arguments).
-CANVAS_PADDING = 24
+CANVAS_PADDING = theme.TREE_CANVAS_PADDING
 CARD_BGCOLOR = theme.COLOR_CARD
 CARD_BORDER_COLOR = theme.COLOR_CARD_BORDER
-CARD_RADIUS = 8
-CARD_PADDING = 12
-CARD_ROW_SPACING = 4
+CARD_RADIUS = theme.TREE_CARD_RADIUS
+CARD_PADDING = theme.TREE_CARD_PADDING
+CARD_ROW_SPACING = theme.TREE_CARD_ROW_SPACING
 CARD_SHADOW_COLOR = theme.COLOR_TREE_SHADOW
-CARD_SHADOW_BLUR = 6
-ACCENT_WIDTH = 4
+CARD_SHADOW_BLUR = theme.TREE_CARD_SHADOW_BLUR
+ACCENT_WIDTH = theme.TREE_ACCENT_WIDTH
 CHIP_BGCOLOR = theme.COLOR_TREE_CHIP_BG
-CHIP_PADDING_H = 10
-CHIP_PADDING_V = 5
+CHIP_PADDING_H = theme.TREE_CHIP_PADDING_H
+CHIP_PADDING_V = theme.TREE_CHIP_PADDING_V
 DIVIDER_COLOR = theme.COLOR_ROW_LINE
 TEXT_COLOR = theme.COLOR_TREE_TEXT
 MUTED_TEXT_COLOR = theme.COLOR_TREE_TEXT_MUTED
@@ -41,12 +41,12 @@ SCRAP_COLOR = theme.COLOR_TREE_SCRAP
 # Neutral bar on the right edge of a card without a status (plan tree)
 PLAN_BAR_COLOR = theme.COLOR_TREE_PLAN_BAR
 CONNECTOR_COLOR = theme.COLOR_TREE_CONNECTOR
-CONNECTOR_WIDTH = 2
-FONT_SIZE_CHIP = 10
-FONT_SIZE_BADGE = 10
-FONT_SIZE_WORKSTATION = 15
-FONT_SIZE_DESCRIPTION = 12
-FONT_SIZE_DETAIL = 10.5
+CONNECTOR_WIDTH = theme.TREE_CONNECTOR_WIDTH
+FONT_SIZE_CHIP = theme.TREE_FS_CHIP
+FONT_SIZE_BADGE = theme.TREE_FS_BADGE
+FONT_SIZE_WORKSTATION = theme.TREE_FS_WORKSTATION
+FONT_SIZE_DESCRIPTION = theme.TREE_FS_DESCRIPTION
+FONT_SIZE_DETAIL = theme.TREE_FS_DETAIL
 # Cards that fit their content: Flet cannot measure text before it is drawn, so the
 # height is estimated. Fixed part = padding, step chip, workstation name, row gaps.
 PLAN_CARD_FIXED_HEIGHT = 86
@@ -121,10 +121,10 @@ def centered_scroll_offset(content_width: float, viewport_width: float) -> float
 
 def build_tree_view(
     steps: Sequence[Step],
-    node_width: float = 240,
-    node_height: float = 150,
-    h_gap: float = 32,
-    v_gap: float = 64,
+    node_width: float = theme.TREE_NODE_WIDTH,
+    node_height: float = theme.TREE_NODE_HEIGHT,
+    h_gap: float = theme.TREE_H_GAP,
+    v_gap: float = theme.TREE_V_GAP,
     on_step_click: Callable[[int], None] | None = None,
     show_status: bool = True,
     auto_height: bool = False,
@@ -371,7 +371,7 @@ def _card_header(step: Step, accent: str | None) -> ft.Row:
             horizontal=CHIP_PADDING_H, vertical=CHIP_PADDING_V
         ),
         bgcolor=CHIP_BGCOLOR,
-        border_radius=6,
+        border_radius=theme.SMALL_RADIUS,
         content=_text(
             f"مرحله {_fa(step['step_no'])}",
             size=FONT_SIZE_CHIP,

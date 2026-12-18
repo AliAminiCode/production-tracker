@@ -256,7 +256,7 @@ def build_reports_page(page: ft.Page, api) -> ft.Control:
             ],
             table_rows,
             full_width=True,
-            row_height=52,
+            row_height=theme.TABLE_ROW_HEIGHT_COMPACT,
         )
         return w.col(
             [

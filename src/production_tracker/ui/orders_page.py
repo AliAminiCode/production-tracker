@@ -20,13 +20,6 @@ from production_tracker.client import ValidationError
 from production_tracker.ui import theme, trace
 from production_tracker.ui import widgets as w
 
-# The quantity box is narrower than the part dropdown, as in the design
-QUANTITY_BOX_WIDTH = 410
-# Horizontal indent per tree level in the text diagram (the page reads right to left)
-TREE_INDENT = 24
-
-# Size of the plus icon in the intro box (a drawn icon is bolder than a text glyph)
-PLUS_ICON_SIZE = 30
 # Width ratio (form column : step preview); Flet shares the row in these parts
 FORM_WIDTH = 5
 PREVIEW_WIDTH = 3
@@ -83,7 +76,9 @@ def _dashed_box(content: ft.Control, height: int) -> ft.Container:
 def _preview_placeholder() -> ft.Control:
     """The preview body shown while no part is selected."""
     icon_box = ft.Container(
-        content=ft.Icon(ft.Icons.SEARCH, size=18, color=theme.COLOR_TEXT_MUTED),
+        content=ft.Icon(
+            ft.Icons.SEARCH, size=theme.ICON_SIZE, color=theme.COLOR_TEXT_MUTED
+        ),
         width=52,
         height=52,
         bgcolor=theme.COLOR_TAB_TRACK,
@@ -149,7 +144,9 @@ def _tree_line(step, depth: int, station_name: str) -> ft.Control:
         parts.insert(0, w.text("↲", theme.FS_LABEL, color=theme.COLOR_TEXT_MUTED))
     return ft.Container(
         content=w.rrow(parts, spacing=6),
-        padding=ft.Padding(left=0, top=0, right=depth * TREE_INDENT, bottom=0),
+        padding=ft.Padding(
+            left=0, top=0, right=depth * theme.PREVIEW_TREE_INDENT, bottom=0
+        ),
     )
 
 
@@ -158,8 +155,8 @@ def _part_preview(part, steps, station_names: dict[int, str]) -> ft.Control:
     code_chip = ft.Container(
         content=w.text(w.ltr(part["code"]), theme.FS_SMALL, True),
         bgcolor=theme.COLOR_LOCKED_BG,
-        border_radius=6,
-        padding=ft.Padding(left=10, top=3, right=10, bottom=3),
+        border_radius=theme.SMALL_RADIUS,
+        padding=w.chip_padding(),
     )
     top = w.rrow(
         [
@@ -203,7 +200,7 @@ def build_orders_page(page: ft.Page, api) -> ft.Control:
     )
     # No fixed width: inside a Row, expand=True makes the dropdown fill the whole line
     part_box.expand = True
-    quantity_box = w.text_input(hint="مثلاً ۱۸", width=QUANTITY_BOX_WIDTH)
+    quantity_box = w.text_input(hint="مثلاً ۱۸", width=theme.QUANTITY_BOX_WIDTH)
     preview_slot = ft.Container(content=_preview_placeholder())
 
     def on_part_change(e) -> None:
@@ -306,7 +303,9 @@ def build_orders_page(page: ft.Page, api) -> ft.Control:
     )
     # Small white square with a plus sign, shown at the right end of the intro box
     plus_box = ft.Container(
-        content=ft.Icon(ft.Icons.ADD, size=PLUS_ICON_SIZE, color=theme.COLOR_PRIMARY),
+        content=ft.Icon(
+            ft.Icons.ADD, size=theme.PLUS_ICON_SIZE, color=theme.COLOR_PRIMARY
+        ),
         width=44,
         height=44,
         bgcolor=theme.COLOR_CARD,

@@ -12,6 +12,8 @@ FONT_FILES = {
     FONT_FAMILY: "fonts/Vazirmatn-Regular.ttf",
     FONT_FAMILY_BOLD: "fonts/Vazirmatn-Bold.ttf",
 }
+# Fallback fonts of the tree cards, used if Vazirmatn cannot be loaded
+FONT_FALLBACK = ["Segoe UI"]
 
 
 def _with_alpha(color: str, opacity: float) -> str:
@@ -85,6 +87,7 @@ FS_BODY = 14
 FS_LABEL = 13
 FS_SMALL = 12
 FS_BADGE = 11
+FS_JOB_TITLE = 17  # part name in the job summary of the operator form
 
 # Sizes
 FIELD_HEIGHT = 44
@@ -100,6 +103,7 @@ SIDEBAR_WIDTH = 240
 PAGE_HEADING_SPACE = 8  # extra room above and below a page heading
 SIDEBAR_ITEM_HEIGHT = 44
 SIDEBAR_ITEM_RADIUS = 10
+INFO_ICON_SIZE = 15  # info icon of the note boxes (info_note)
 DIALOG_WIDTH = 520  # total width of a popup dialog
 DIALOG_RADIUS = 13  # popup dialogs, same as cards
 DIALOG_FIELD_RADIUS = 9  # fields and buttons inside a popup dialog
@@ -108,9 +112,53 @@ DIALOG_PADDING = 28  # inner padding of a popup dialog
 DIALOG_PRIMARY_PADDING = 36  # left and right padding of the main dialog button
 DIALOG_CANCEL_BORDER = 1  # border width of the cancel button in a popup
 DIALOG_NOTE_PADDING_V = 14  # top and bottom padding of the note in the delete popup
+DIALOG_FOOTER_PADDING_V = 16  # top and bottom padding of the popup footer (buttons)
 DIALOG_COMPACT_BOTTOM = (
     20  # space under the body of the delete popup (usual: DIALOG_PADDING)
 )
+
+# Shared small sizes
+CHIP_RADIUS = 12  # count chips and tinted labels
+CHIP_PADDING_H = 10
+CHIP_PADDING_V = 3
+SMALL_RADIUS = 6  # error boxes, part-code chip, step chip of a tree card
+ICON_SIZE = 18  # usual icon size (buttons, date field, empty-state tile)
+ICON_SIZE_SMALL = 16  # icon inside a table row button
+FIELD_PADDING_H = 12  # left and right padding inside a field-like box
+SEARCH_BOX_WIDTH = 320  # search box above every list
+TABLE_ROW_HEIGHT_COMPACT = 52  # rows of the step detail table (usual: 60)
+TOAST_DURATION_MS = 3500  # how long a toast stays on screen
+
+# Operator form
+DRAWING_BUTTON_PADDING = 28  # left and right padding of the drawing button
+STATION_BOX_WIDTH = 370  # station dropdown
+STATION_BOX_PAD_V = 9  # top and bottom padding inside it (lower = shorter field)
+STATION_LABEL_GAP = 6  # gap between the station label and the dropdown
+
+# Order page
+QUANTITY_BOX_WIDTH = 410  # quantity box, narrower than the part dropdown
+PREVIEW_TREE_INDENT = 24  # indent per level in the text tree of the part preview
+PLUS_ICON_SIZE = 30  # plus icon in the intro box
+
+# Process tree (ui/tree_view.py); card size and gaps are build_tree_view defaults
+TREE_NODE_WIDTH = 240
+TREE_NODE_HEIGHT = 150
+TREE_H_GAP = 32
+TREE_V_GAP = 64
+TREE_CANVAS_PADDING = 24  # space around the whole tree
+TREE_CARD_RADIUS = 8
+TREE_CARD_PADDING = 12
+TREE_CARD_ROW_SPACING = 4
+TREE_CARD_SHADOW_BLUR = 6
+TREE_ACCENT_WIDTH = 4  # status bar on the edge of a card
+TREE_CHIP_PADDING_H = 10  # step-number chip of a card
+TREE_CHIP_PADDING_V = 5
+TREE_CONNECTOR_WIDTH = 2
+TREE_FS_CHIP = 10
+TREE_FS_BADGE = 10
+TREE_FS_WORKSTATION = 15
+TREE_FS_DESCRIPTION = 12
+TREE_FS_DETAIL = 10.5
 
 # The three step statuses, defined once for every badge and tree card
 STATUS_LABELS = {"done": "انجام‌شده", "active": "فعال", "locked": "قفل‌شده"}
