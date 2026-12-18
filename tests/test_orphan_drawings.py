@@ -38,6 +38,7 @@ def test_comparison_ignores_letter_case(seeded, tmp_path):
 
 def test_pdf_in_a_subfolder_is_not_listed(seeded, tmp_path):
     drawings = _drawings(tmp_path)
+    _touch(drawings, "body_polisher.pdf")
     _touch(drawings, "sub/old.pdf")
 
     assert services.list_orphan_drawings(seeded, drawings) == []
@@ -45,6 +46,7 @@ def test_pdf_in_a_subfolder_is_not_listed(seeded, tmp_path):
 
 def test_non_pdf_files_are_ignored(seeded, tmp_path):
     drawings = _drawings(tmp_path)
+    _touch(drawings, "body_polisher.pdf")
     _touch(drawings, "notes.txt")
 
     assert services.list_orphan_drawings(seeded, drawings) == []
@@ -63,10 +65,51 @@ def test_database_without_parts_lists_nothing(conn, tmp_path):
 
 def test_orphans_are_sorted(seeded, tmp_path):
     drawings = _drawings(tmp_path)
+    _touch(drawings, "body_polisher.pdf")
     _touch(drawings, "b.pdf")
     _touch(drawings, "a.pdf")
 
     assert services.list_orphan_drawings(seeded, drawings) == ["a.pdf", "b.pdf"]
+
+
+# ---------------------------------------------------------------- wrong folder
+
+
+def test_folder_without_any_registered_drawing_lists_nothing(seeded, tmp_path):
+    drawings = _drawings(tmp_path)
+    _touch(drawings, "old.pdf")
+    _touch(drawings, "other.pdf")
+
+    assert services.list_orphan_drawings(seeded, drawings) == []
+
+
+def test_one_registered_drawing_is_enough_to_list_the_unused_ones(seeded, tmp_path):
+    drawings = _drawings(tmp_path)
+    _touch(drawings, "wheel_frame.pdf")  # only P-002's drawing is here
+    _touch(drawings, "old.pdf")
+
+    assert services.list_orphan_drawings(seeded, drawings) == ["old.pdf"]
+
+
+def test_registered_drawing_in_a_subfolder_does_not_count(seeded, tmp_path):
+    drawings = _drawings(tmp_path)
+    _touch(drawings, "sub/body_polisher.pdf")
+    _touch(drawings, "old.pdf")
+
+    assert services.list_orphan_drawings(seeded, drawings) == []
+
+
+def test_remove_in_a_folder_without_registered_drawings_deletes_nothing(
+    seeded, tmp_path
+):
+    drawings = _drawings(tmp_path)
+    _touch(drawings, "mine.pdf")
+
+    assert services.remove_orphan_drawings(seeded, drawings) == (0, [])
+    assert (drawings / "mine.pdf").exists()
+
+
+# ---------------------------------------------------------------- removing
 
 
 def test_remove_deletes_only_unused_files(seeded, tmp_path):
@@ -105,6 +148,7 @@ def test_a_locked_file_is_reported_and_the_others_are_still_removed(
     seeded, tmp_path, monkeypatch
 ):
     drawings = _drawings(tmp_path)
+    _touch(drawings, "body_polisher.pdf")
     _touch(drawings, "locked.pdf")
     _touch(drawings, "free.pdf")
     original = Path.unlink

@@ -555,13 +555,16 @@ def list_orphan_drawings(conn: sqlite3.Connection, drawings_dir: Path) -> list[s
         return []
     used = {_path_key(part["drawing_pdf_path"]) for part in parts}
     # Only the top level is scanned: drawings/ is flat, subfolders are never touched.
-    return sorted(
+    pdf_names = [
         path.name
         for path in drawings_dir.iterdir()
-        if path.is_file()
-        and path.suffix.casefold() == ".pdf"
-        and _path_key(path.name) not in used
-    )
+        if path.is_file() and path.suffix.casefold() == ".pdf"
+    ]
+    # A folder that holds none of the registered drawings is probably the wrong one
+    # (for example a folder chosen by mistake in config.toml): nothing is unused here.
+    if not used & {_path_key(name) for name in pdf_names}:
+        return []
+    return sorted(name for name in pdf_names if _path_key(name) not in used)
 
 
 def remove_orphan_drawings(
