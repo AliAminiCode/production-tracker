@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.3.0 (2026-12-17)
+
+### Features
+
+- Refresh the sidebar, tables, row buttons and status badges (437df20)
+- Polish the operator form submit button, scrap box and date inputs (ae2a992)
+- Restyle the part editor (1b431ab)
+- Polish pages, dialogs and the plan tree (a969787)
+
+### Documentation
+
+- Update screenshots for the new design (01874f9)
+
+### Chores
+
+- Ignore the local hot reload entry (1c8a104)
+
 ## 1.2.0 (2026-12-14)
 
 ### Refactors
