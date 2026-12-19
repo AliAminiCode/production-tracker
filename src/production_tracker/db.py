@@ -347,3 +347,33 @@ def list_order_trace(conn: sqlite3.Connection, order_id: int) -> list[sqlite3.Ro
         """,
         (order_id,),
     ).fetchall()
+
+
+def list_in_progress_steps(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Return every active step with its order and how far the order has come.
+
+    One row per active step: parallel branches are active at the same time, so one
+    order can appear twice. An order with no active step (all done) never appears.
+    """
+    return conn.execute(
+        """
+        SELECT production_orders.order_id, parts.code, parts.name AS part_name,
+               production_orders.quantity, production_orders.ordered_at,
+               opc_steps.step_no, workstations.name AS workstation_name,
+               opc_steps.description,
+               -- Progress of the whole order, counted on its own execution rows.
+               (SELECT COUNT(*) FROM order_steps AS sibling
+                WHERE sibling.order_id = order_steps.order_id
+                  AND sibling.status = ?) AS done_steps,
+               (SELECT COUNT(*) FROM order_steps AS sibling
+                WHERE sibling.order_id = order_steps.order_id) AS total_steps
+        FROM order_steps
+        JOIN opc_steps ON opc_steps.step_id = order_steps.step_id
+        JOIN production_orders ON production_orders.order_id = order_steps.order_id
+        JOIN parts ON parts.part_id = production_orders.part_id
+        JOIN workstations ON workstations.workstation_id = opc_steps.workstation_id
+        WHERE order_steps.status = ?
+        ORDER BY production_orders.order_id, opc_steps.step_no
+        """,
+        (STATUS_DONE, STATUS_ACTIVE),
+    ).fetchall()

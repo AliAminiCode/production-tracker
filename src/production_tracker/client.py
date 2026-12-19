@@ -111,3 +111,6 @@ class LocalClient:
 
     def get_order_trace(self, order_id: int) -> list[services.TraceStep]:
         return services.get_order_trace(self._conn, order_id)
+
+    def get_in_progress_steps(self) -> list[services.InProgressStep]:
+        return services.get_in_progress_steps(self._conn)

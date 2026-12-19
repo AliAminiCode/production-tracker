@@ -112,6 +112,21 @@ class TraceStep(TypedDict):
     finished_at: str | None
 
 
+class InProgressStep(TypedDict):
+    """One active step of an open order, with the progress of that order."""
+
+    order_id: int
+    code: str
+    part_name: str
+    quantity: int
+    ordered_at: str
+    step_no: int
+    workstation_name: str
+    description: str
+    done_steps: int
+    total_steps: int
+
+
 def create_order(
     conn: sqlite3.Connection,
     part_id: int,
@@ -657,3 +672,8 @@ def get_order_trace(conn: sqlite3.Connection, order_id: int) -> list[TraceStep]:
     if not rows:
         raise ValidationError("سفارش انتخاب‌شده وجود ندارد.")
     return [TraceStep(**row) for row in rows]
+
+
+def get_in_progress_steps(conn: sqlite3.Connection) -> list[InProgressStep]:
+    """In-progress tab of the reports page: the active steps of open orders."""
+    return [InProgressStep(**row) for row in db.list_in_progress_steps(conn)]

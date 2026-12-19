@@ -1,7 +1,9 @@
-"""Reports page: completed orders (with step detail) and multi-ordered parts.
+"""Reports page: completed orders (with step detail), multi-ordered parts and
+the in-progress orders.
 
 How it works:
-- Two tab buttons switch `state["view"]` between "completed", "frequent" and "trace".
+- Three tab buttons switch `state["view"]` between "completed", "frequent" and
+  "in_progress"; a fourth view, "trace", opens from a completed order's row.
   Tabs are plain clickable containers (not ft.Tabs) to keep the page simple.
 - `render()` re-reads the needed report from the client and rebuilds the body, so the
   report always shows fresh data after an order is completed on the operator page.
@@ -107,7 +109,7 @@ def build_reports_page(page: ft.Page, api) -> ft.Control:
         state.update(order=order, steps=steps)
         show_view("trace")
 
-    # ------------------------------------------------------------ the three views
+    # ------------------------------------------------------------ the views
 
     def completed_view() -> ft.Control:
         orders = api.get_completed_orders()
@@ -180,6 +182,47 @@ def build_reports_page(page: ft.Page, api) -> ft.Control:
             "قطعاتی که بیش از یک بار سفارش داده شده‌اند.",
             body,
             trailing=w.solid_chip(f"{w.fmt(len(parts))} قطعه"),
+        )
+
+    def in_progress_view() -> ft.Control:
+        steps = api.get_in_progress_steps()
+        if not steps:
+            body = w.empty_state(
+                "سفارش بازی وجود ندارد",
+                "پس از ثبت سفارش، مرحله‌ی فعال آن در این جدول نمایش داده می‌شود.",
+            )
+        else:
+            body = w.data_table(
+                [
+                    "شماره‌ی سفارش",
+                    "کد قطعه",
+                    "نام قطعه",
+                    "تعداد سفارش",
+                    "زمان ثبت",
+                    "مرحله‌ی فعال",
+                    "ایستگاه",
+                    "پیشرفت",
+                ],
+                [
+                    [
+                        w.fmt(s["order_id"]),
+                        s["code"],
+                        s["part_name"],
+                        f"{w.fmt(s['quantity'])} عدد",
+                        w.fmt_datetime(s["ordered_at"]),
+                        w.fmt(s["step_no"]),
+                        s["workstation_name"],
+                        f"{w.fmt(s['done_steps'])} از {w.fmt(s['total_steps'])}",
+                    ]
+                    for s in steps
+                ],
+                full_width=True,
+            )
+        return w.panel(
+            "سفارش‌های در جریان",
+            "مرحله‌ی فعال هر سفارش باز؛ هر شاخه‌ی هم‌زمان یک ردیف است.",
+            body,
+            trailing=w.solid_chip(f"{w.fmt(len(steps))} مرحله‌ی فعال"),
         )
 
     def trace_view() -> ft.Control:
@@ -285,7 +328,7 @@ def build_reports_page(page: ft.Page, api) -> ft.Control:
     def render() -> None:
         """Rebuild the tab row and the body for the current view."""
         view = state["view"]
-        # Both tabs live in one rounded box; the outer row keeps the box at its own width
+        # All tabs live in one rounded box; the outer row keeps the box at its own width
         tabs_box = ft.Container(
             content=w.rrow(
                 [
@@ -298,6 +341,11 @@ def build_reports_page(page: ft.Page, api) -> ft.Control:
                         "قطعات پرسفارش",
                         view == "frequent",
                         w.guard(page, lambda e: show_view("frequent")),
+                    ),
+                    _tab_button(
+                        "سفارش‌های در جریان",
+                        view == "in_progress",
+                        w.guard(page, lambda e: show_view("in_progress")),
                     ),
                 ],
                 spacing=4,
@@ -312,6 +360,7 @@ def build_reports_page(page: ft.Page, api) -> ft.Control:
         builders = {
             "completed": completed_view,
             "frequent": frequent_view,
+            "in_progress": in_progress_view,
             "trace": trace_view,
         }
         body_slot.content = builders[view]()
@@ -322,7 +371,7 @@ def build_reports_page(page: ft.Page, api) -> ft.Control:
             w.page_title(
                 "مرور ثبت‌ها",
                 "گزارش‌ها",
-                "سفارش‌های تکمیل‌شده و قطعاتی را که بیش از یک‌بار سفارش شده‌اند ببینید.",
+                "سفارش‌های در جریان و تکمیل‌شده و قطعاتی را که بیش از یک‌بار سفارش شده‌اند ببینید.",
             ),
             tabs_slot,
             body_slot,
