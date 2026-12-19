@@ -54,15 +54,31 @@ uv run production-tracker
 
 The seed command creates `production_tracker.db` from `schema.sql` and fills it with sample data: five workstations, three operators, two parts (a linear chain and a tree with two parallel branches), and three sample orders. If the database file already exists, the script asks before deleting it.
 
-Run the commands from the project folder with `uv run`. Paths in `config.toml` are relative to the project root, and the database file is not stored in git, so the seed step is required on a fresh clone.
+Run the commands from the project folder with `uv run`. With the default `config.toml`, paths are relative to the project root, and the database file is not stored in git, so the seed step is required on a fresh clone.
 
 The "show drawing" button opens the part's PDF from `drawings/` with the default Windows viewer (`os.startfile`), which is why the app is Windows-only.
+
+### Configuration
+
+`config.toml` holds four paths: `db_path`, `drawings_dir`, `assets_dir` and `log_file`. Each must be a non-empty text.
+
+- A relative path starts at the folder of the settings file itself (not at the current folder). An absolute path is used as it is.
+- To use another settings file, set the environment variable `PRODUCTION_TRACKER_CONFIG` to its path. An empty value counts as not set, and a relative value starts at the current folder. The app and the seed command read the same file.
+- The app does not create the database folder: it must already exist, so a wrong path cannot silently create an empty database. The log folder is created on start, and the drawings folder when the first drawing is copied.
+
+For example, in PowerShell:
+
+```powershell
+$env:PRODUCTION_TRACKER_CONFIG = "D:\tracker\config.toml"
+uv run python -m production_tracker.seed
+uv run production-tracker
+```
 
 ### The drawings folder
 
 `drawings/` is flat: the database stores only a file name, never a path. A PDF you pick in the app is copied into `drawings/` under its own name (a file picked from a subfolder is copied to the top level), and an existing file with the same name is never overwritten. Added PDFs are not tracked by git (only the two sample drawings are).
 
-The folder is managed by the app: every time the app starts, PDFs directly inside `drawings/` that no part uses are deleted. Do not keep other PDFs there. Subfolders and files of other types are never touched, and a database with no parts never causes any deletion.
+The folder is managed by the app: every time the app starts, PDFs directly inside `drawings/` that no part uses are deleted. Do not keep other PDFs there, and do not point `drawings_dir` at a shared folder. Subfolders and files of other types are never touched, a database with no parts never causes any deletion, and a folder that holds none of the registered drawings is treated as the wrong folder and is not cleaned.
 
 ## Architecture
 
@@ -163,7 +179,7 @@ production-tracker/
 
 ## Testing
 
-`pytest` runs against an in-memory database created from `schema.sql`. It covers the schema constraints, order creation, finishing a step (validation, unlocking children, filling `completed_at`, rollback on failure), both reports, the step trace, adding and editing workstations, operators and parts, the process plan rules, saving a part with its plan and drawing and replacing a drawing (including rollback), the cleanup of unused drawing files, the seed data, the client layer, the tree layout and rendering, and the UI display helpers (digits, typed input, list search, Jalali time display, plan draft).
+`pytest` runs against an in-memory database created from `schema.sql`. It covers the schema constraints, order creation, finishing a step (validation, unlocking children, filling `completed_at`, rollback on failure), both reports, the step trace, adding and editing workstations, operators and parts, the process plan rules, saving a part with its plan and drawing and replacing a drawing (including rollback), the cleanup of unused drawing files, the seed data, the client layer, the configuration paths, the tree layout and rendering, and the UI display helpers (digits, typed input, list search, Jalali time display, plan draft).
 
 ```bash
 uv run pytest
