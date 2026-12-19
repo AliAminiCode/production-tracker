@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.4.0 (2026-12-19)
+
+### Features
+
+- Make config paths relative to the settings file and choose it by environment variable (0405b18)
+
+### Bug Fixes
+
+- Skip the drawings cleanup when the folder holds no registered drawing (c868e33)
+- Create the log folder with its parents (84b3c40)
+
+### Refactors
+
+- Move more design values to `theme.py` (8b4bb4b)
+
+### Tests
+
+- Find the sample drawings from the test file, not from the config (7f44075)
+
+### Documentation
+
+- Describe the configurable paths in the READMEs (8387838)
+- Add the config tests to the test guide (8798873)
+
 ## 1.3.0 (2026-12-17)
 
 ### Features
