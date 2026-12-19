@@ -5,9 +5,12 @@ Sections:
 2. create_part_with_plan: saving a new part and its plan in one transaction.
 """
 
+import shutil
+
 import pytest
 
 from production_tracker import db, services
+from production_tracker.services.catalog import _validate_opc_tree
 
 
 def _step(step_no, parent_step_no, description="کار"):
@@ -53,20 +56,20 @@ def _snapshot(conn, drawings_dir):
 
 
 def test_valid_chain_is_accepted():
-    services._validate_opc_tree(_chain())
+    _validate_opc_tree(_chain())
 
 
 def test_valid_tree_with_two_branches_is_accepted():
-    services._validate_opc_tree(_tree())
+    _validate_opc_tree(_tree())
 
 
 def test_steps_may_be_listed_in_any_order():
-    services._validate_opc_tree(list(reversed(_tree())))
+    _validate_opc_tree(list(reversed(_tree())))
 
 
 def test_empty_plan_is_rejected():
     with pytest.raises(services.ValidationError):
-        services._validate_opc_tree([])
+        _validate_opc_tree([])
 
 
 @pytest.mark.parametrize("step_no", [0, -1, "2", 1.5, None, True])
@@ -75,7 +78,7 @@ def test_invalid_step_number_is_rejected(step_no):
     steps[1]["step_no"] = step_no
 
     with pytest.raises(services.ValidationError):
-        services._validate_opc_tree(steps)
+        _validate_opc_tree(steps)
 
 
 def test_duplicate_step_number_is_rejected():
@@ -83,7 +86,7 @@ def test_duplicate_step_number_is_rejected():
     steps[2]["step_no"] = 2
 
     with pytest.raises(services.ValidationError):
-        services._validate_opc_tree(steps)
+        _validate_opc_tree(steps)
 
 
 @pytest.mark.parametrize("description", ["", "   ", None])
@@ -92,21 +95,21 @@ def test_empty_description_is_rejected(description):
     steps[1]["description"] = description
 
     with pytest.raises(services.ValidationError):
-        services._validate_opc_tree(steps)
+        _validate_opc_tree(steps)
 
 
 def test_plan_without_a_root_is_rejected():
     steps = [_step(1, 2), _step(2, 1)]
 
     with pytest.raises(services.ValidationError):
-        services._validate_opc_tree(steps)
+        _validate_opc_tree(steps)
 
 
 def test_plan_with_two_roots_is_rejected():
     steps = [_step(1, None), _step(2, None), _step(3, 1)]
 
     with pytest.raises(services.ValidationError):
-        services._validate_opc_tree(steps)
+        _validate_opc_tree(steps)
 
 
 def test_missing_parent_is_rejected():
@@ -114,7 +117,7 @@ def test_missing_parent_is_rejected():
     steps[2]["parent_step_no"] = 99
 
     with pytest.raises(services.ValidationError):
-        services._validate_opc_tree(steps)
+        _validate_opc_tree(steps)
 
 
 def test_step_that_is_its_own_parent_is_rejected():
@@ -122,14 +125,14 @@ def test_step_that_is_its_own_parent_is_rejected():
     steps[2]["parent_step_no"] = 3
 
     with pytest.raises(services.ValidationError):
-        services._validate_opc_tree(steps)
+        _validate_opc_tree(steps)
 
 
 def test_cycle_detached_from_the_root_is_rejected():
     steps = [_step(1, None), _step(2, 3), _step(3, 2)]
 
     with pytest.raises(services.ValidationError):
-        services._validate_opc_tree(steps)
+        _validate_opc_tree(steps)
 
 
 # ---------------------------------------------------------------- create_part_with_plan
@@ -400,7 +403,7 @@ def test_failed_copy_rolls_back_the_part_and_leaves_no_partial_file(
         dst.write_bytes(b"%PD")  # a half-written file, then the failure
         raise OSError("disk full")
 
-    monkeypatch.setattr(services.shutil, "copy2", failing_copy)
+    monkeypatch.setattr(shutil, "copy2", failing_copy)
     before = _snapshot(seeded, drawings)
 
     with pytest.raises(services.ValidationError):

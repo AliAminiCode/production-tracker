@@ -3,6 +3,8 @@
 Covers code, name, drawing file and duplicates. Plan rules are in test_opc_plan.py.
 """
 
+import shutil
+
 import pytest
 
 from production_tracker import db, services
@@ -368,7 +370,7 @@ def test_failed_copy_rolls_the_update_back_and_leaves_no_partial_file(
         dst.write_bytes(b"%PD")  # a half-written file, then the failure
         raise OSError("disk full")
 
-    monkeypatch.setattr(services.shutil, "copy2", failing_copy)
+    monkeypatch.setattr(shutil, "copy2", failing_copy)
 
     with pytest.raises(services.ValidationError):
         services.update_part(seeded, drawings, part_id, "P-009", "نام", source)

@@ -44,7 +44,7 @@ Most of these are light integration tests: several real layers working together.
 Rollback tests prove that the real transaction leaves no half-written data and no half-copied file, so the database stays real and only one step fails:
 
 - A function in the `db` module is replaced with `monkeypatch` to fail midway. This works because `services` calls it as `db.<name>`.
-- File-copy rollback tests patch `services.shutil.copy2` instead.
+- File-copy rollback tests patch `shutil.copy2` instead.
 - The locked-file test in `test_orphan_drawings.py` makes `Path.unlink` fail for one file, to simulate a PDF that Windows keeps open.
 - One test in `test_config.py` uses `monkeypatch.chdir` to move into a temporary folder, to prove that a relative path in the environment variable starts at the current folder.
 
@@ -72,7 +72,7 @@ Tests that copy, create or delete files use pytest's `tmp_path`, so the real `dr
 - A test builds one valid case and breaks only one value, so it fails on exactly the rule it targets.
 - A test that expects a rejection also checks a key part of the Persian message (`match=`) where the rules of the file have distinct messages, so it cannot pass because another rule rejected first.
 - Rules with a limit (`<`, `<=`) get a "limit is accepted" test next to the "beyond the limit is rejected" test.
-- Tests may write SQL directly to prepare or inspect data. Only `ui/` and `services.py` are forbidden from containing SQL.
+- Tests may write SQL directly to prepare or inspect data. Only `ui/` and `services` are forbidden from containing SQL.
 - `services` returns plain dicts (declared as `TypedDict`s), so tests of `services` read rows by key. The `db` helpers still return `sqlite3.Row`.
 - Tests that create, copy or delete files use `tmp_path` and compare a snapshot before and after, to prove a rejected call changed nothing.
 - Tests of an edit function also check what stayed the same: after a rejected edit the old values are still there, and saving a record with its own values is not a duplicate.

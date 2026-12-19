@@ -15,6 +15,7 @@ import jdatetime
 import pytest
 
 from production_tracker import db, services
+from production_tracker.services.catalog import _validate_opc_tree
 from production_tracker.ui import widgets as w
 
 # ---------------------------------------------------------------- digits
@@ -141,7 +142,7 @@ def test_plan_to_draft_keeps_station_and_description(seeded):
 
 
 def test_plan_to_draft_is_a_valid_plan_for_services(seeded):
-    services._validate_opc_tree(w.plan_to_draft(_plan_of(seeded, "P-002")))
+    _validate_opc_tree(w.plan_to_draft(_plan_of(seeded, "P-002")))
 
 
 def test_draft_rows_carry_the_keys_the_tree_reads():

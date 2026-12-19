@@ -9,6 +9,7 @@ from datetime import datetime
 import pytest
 
 from production_tracker import db, services
+from production_tracker.services.common import _fa_number
 
 ORDERED_AT = "2026-11-07 08:00:00"
 
@@ -103,7 +104,7 @@ def test_quantity_of_one_is_accepted(seeded):
 
 def test_quantity_above_the_limit_is_rejected(seeded):
     part_id = _part_id(seeded, "P-001")
-    limit_text = services._fa_number(services.MAX_ORDER_QUANTITY)
+    limit_text = _fa_number(services.MAX_ORDER_QUANTITY)
 
     # The message names the limit, so the user knows what to type instead
     with pytest.raises(services.ValidationError, match=limit_text):
