@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 
 def setup_logging() -> None:
     """Send all log messages to logs/app.log and to the terminal."""
-    config.LOG_FILE.parent.mkdir(exist_ok=True)
+    config.LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
