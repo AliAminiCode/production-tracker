@@ -165,12 +165,29 @@ def complete_step(
     step = db.get_order_step(conn, order_step_id)
     if step is None:
         raise ValidationError("کار انتخاب‌شده وجود ندارد.")
-    if input_qty <= 0:
+    # Checked first: the expected input below only makes sense for an active step.
+    if step["status"] != db.STATUS_ACTIVE:
+        raise ValidationError("این کار فعال نیست یا قبلاً ثبت شده است.")
+    if type(input_qty) is not int or input_qty <= 0:
         raise ValidationError("تعداد ورودی باید یک عدد صحیح مثبت باشد.")
+    # Input is the parent's output; the root step has no parent and takes the order quantity.
+    parent_output = step["parent_output_qty"]
+    expected_input = step["order_quantity"] if parent_output is None else parent_output
+    if input_qty != expected_input:
+        source = "تعداد سفارش" if parent_output is None else "خروجی مرحله‌ی قبلی"
+        raise ValidationError(
+            f"تعداد ورودی باید برابر {source} ({_fa_number(expected_input)}) باشد."
+        )
+    if type(output_qty) is not int:
+        raise ValidationError("تعداد خروجی باید یک عدد صحیح باشد.")
     if output_qty < 0 or output_qty > input_qty:
         raise ValidationError("تعداد خروجی باید بین صفر و تعداد ورودی باشد.")
     if operator_id is None:
         raise ValidationError("انتخاب اپراتور الزامی است.")
+    if type(operator_id) is not int or not any(
+        op["operator_id"] == operator_id for op in db.list_operators(conn)
+    ):
+        raise ValidationError("اپراتور انتخاب‌شده وجود ندارد.")
     start = _parse_time(started_at, "زمان شروع")
     finish = _parse_time(finished_at, "زمان پایان")
     if finish < start:
@@ -183,8 +200,8 @@ def complete_step(
     ):
         raise ValidationError("زمان شروع نمی‌تواند قبل از زمان پایان مرحله‌ی قبلی باشد.")
 
-    # The "active" check is inside the UPDATE, so a double click changes 0 rows and is
-    # rejected. Marking the step done, unlocking its children and filling the order's
+    # The "active" check is also inside the UPDATE, so a double click changes 0 rows and
+    # is rejected. Marking the step done, unlocking its children and filling the order's
     # completed_at (only when no step is left unfinished) share one transaction.
     with conn:
         changed = db.update_order_step_done(

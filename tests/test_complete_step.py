@@ -1,7 +1,8 @@
 """Tests of services.complete_step (F2).
 
-Covers the recorded values, unlocking children, the validation rules and time
-boundaries, filling completed_at and the rollbacks.
+Covers the recorded values, unlocking children, the validation rules (including the
+expected input, the value types and the operator) and time boundaries, filling
+completed_at and the rollbacks.
 """
 
 import pytest
@@ -118,6 +119,14 @@ def test_locked_step_cannot_be_completed(seeded):
     assert _status(seeded, step_id) == db.STATUS_LOCKED
 
 
+def test_locked_step_is_rejected_before_its_input_is_checked(seeded):
+    # A locked step has no parent output yet, so the "active" rule must speak first.
+    step_id = _order_step_id(seeded, _new_order(seeded, "P-001"), 2)
+
+    with pytest.raises(services.ValidationError, match="فعال نیست"):
+        _complete(seeded, step_id, input_qty=99)
+
+
 def test_step_cannot_be_completed_twice(seeded):
     step_id = _order_step_id(seeded, _new_order(seeded, "P-001"), 1)
     _complete(seeded, step_id, output_qty=5)
@@ -135,9 +144,20 @@ def test_step_cannot_be_completed_twice(seeded):
 # so a case cannot pass because some other rule happened to reject first.
 INVALID_VALUES = [
     pytest.param({"input_qty": 0}, "تعداد ورودی", id="zero-input"),
+    pytest.param({"input_qty": 4}, "تعداد سفارش", id="input-below-order-quantity"),
+    pytest.param({"input_qty": 6}, "تعداد سفارش", id="input-above-order-quantity"),
+    pytest.param({"input_qty": True}, "تعداد ورودی", id="bool-input"),
+    pytest.param({"input_qty": "5"}, "تعداد ورودی", id="text-input"),
     pytest.param({"output_qty": 6}, "تعداد خروجی", id="output-above-input"),
     pytest.param({"output_qty": -1}, "تعداد خروجی", id="negative-output"),
+    pytest.param({"output_qty": "5"}, "تعداد خروجی", id="text-output"),
     pytest.param({"operator_id": None}, "اپراتور", id="no-operator"),
+    pytest.param(
+        {"operator_id": 999}, "اپراتور انتخاب‌شده وجود ندارد", id="unknown-operator"
+    ),
+    pytest.param(
+        {"operator_id": "1"}, "اپراتور انتخاب‌شده وجود ندارد", id="text-operator"
+    ),
     pytest.param(
         {"started_at": OP_END, "finished_at": OP_START},
         "قبل از زمان شروع",
@@ -161,7 +181,38 @@ def test_invalid_values_are_rejected(seeded, overrides, message):
     with pytest.raises(services.ValidationError, match=message):
         _complete(seeded, step_id, **overrides)
 
+    row = seeded.execute(
+        "SELECT status, output_qty, operator_id FROM order_steps "
+        "WHERE order_step_id = ?",
+        (step_id,),
+    ).fetchone()
+    assert row["status"] == db.STATUS_ACTIVE
+    assert (row["output_qty"], row["operator_id"]) == (None, None)
+
+
+def test_input_of_the_next_step_must_equal_the_previous_output(seeded):
+    order_id = _new_order(seeded, "P-001")
+    _complete(seeded, _order_step_id(seeded, order_id, 1), output_qty=4)
+    step_id = _order_step_id(seeded, order_id, 2)
+
+    with pytest.raises(services.ValidationError, match="خروجی مرحله‌ی قبلی"):
+        _complete(seeded, step_id, input_qty=5)  # the order quantity, not the output
+
     assert _status(seeded, step_id) == db.STATUS_ACTIVE
+
+
+def test_input_equal_to_the_previous_output_is_accepted(seeded):
+    order_id = _new_order(seeded, "P-001")
+    _complete(seeded, _order_step_id(seeded, order_id, 1), output_qty=4)
+    step_id = _order_step_id(seeded, order_id, 2)
+
+    _complete(seeded, step_id, input_qty=4, output_qty=3)
+
+    row = seeded.execute(
+        "SELECT input_qty, output_qty FROM order_steps WHERE order_step_id = ?",
+        (step_id,),
+    ).fetchone()
+    assert (row["input_qty"], row["output_qty"]) == (4, 3)
 
 
 def test_finish_exactly_at_start_is_accepted(seeded):

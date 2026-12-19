@@ -152,14 +152,17 @@ def insert_order_step(
 
 
 def get_order_step(conn: sqlite3.Connection, order_step_id: int) -> sqlite3.Row | None:
-    """Return one order step with the order's ordered_at and its parent's finished_at.
+    """Return one order step with its order and parent details.
 
-    parent_finished_at is NULL for the root step.
+    Adds the order's ordered_at and quantity, and the parent step's finished_at and
+    output_qty. The parent values are NULL for the root step.
     """
     return conn.execute(
         """
         SELECT order_steps.*, production_orders.ordered_at,
-               parent_order_step.finished_at AS parent_finished_at
+               production_orders.quantity AS order_quantity,
+               parent_order_step.finished_at AS parent_finished_at,
+               parent_order_step.output_qty AS parent_output_qty
         FROM order_steps
         JOIN production_orders ON production_orders.order_id = order_steps.order_id
         JOIN opc_steps ON opc_steps.step_id = order_steps.step_id

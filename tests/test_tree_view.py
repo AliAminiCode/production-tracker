@@ -20,8 +20,8 @@ def _finish_step(conn, order_id: int, step_no: int) -> None:
                 services.complete_step(
                     conn,
                     row["order_step_id"],
-                    5,
-                    4,
+                    row["expected_input_qty"],
+                    min(4, row["expected_input_qty"]),
                     f"2026-11-07 {8 + step_no:02d}:00:00",
                     f"2026-11-07 {9 + step_no:02d}:00:00",
                     operator_id,
