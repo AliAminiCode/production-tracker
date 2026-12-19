@@ -10,8 +10,8 @@ How it works:
 - The operator never types the input quantity: it is the output of the previous step
   (the order quantity for the first step), read from the client as `expected_input_qty`,
   shown in the job summary and sent to the core as `input_qty`.
-- Until v2.0.0 the drawing button opens the PDF with Windows (os.startfile), which only
-  works when the app and the core run on the same machine.
+- The drawing button asks the client for a local PDF path and opens it with Windows
+  (os.startfile). With a remote client that path will be a downloaded temp file.
 """
 
 import os

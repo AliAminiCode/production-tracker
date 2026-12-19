@@ -8,9 +8,11 @@ How it works:
 - Each method has the name and parameters of its services function, without `conn`
   and `drawings_dir` (the client already holds them). tests/test_client.py checks this.
 - ValidationError is re-exported, so a page can catch it without importing services.
-- Known gaps until v2.0.0: get_drawing_path returns a path on this machine, and the
-  parts page still reads the drawings folder from config to open a PDF with Windows
-  (os.startfile). Both only work when the app and the core run on the same machine.
+- Drawings are always local paths on the machine where the page runs. The methods
+  get_drawing_path and get_part_drawing_path return one, and the PDF a user picks
+  for create_part_with_plan or update_part is one too. LocalClient uses the files in
+  drawings/ as they are. A later HttpClient will download a drawing to a temp file
+  and upload a picked PDF (under its own file name) before saving the part.
 """
 
 import sqlite3
@@ -114,3 +116,6 @@ class LocalClient:
 
     def get_in_progress_steps(self) -> list[services.InProgressStep]:
         return services.get_in_progress_steps(self._conn)
+
+    def get_part_drawing_path(self, part_id: int) -> Path:
+        return services.get_part_drawing_path(self._conn, self._drawings_dir, part_id)

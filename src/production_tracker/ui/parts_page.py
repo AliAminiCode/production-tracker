@@ -9,8 +9,10 @@ draft), edit (code, name, drawing and the saved plan as a read-only tree).
 - Edit mode never types a path: "replace file" picks a PDF whose full path waits in
   state["new_pdf"] until the core copies it on save.
 - The plan draft lives in memory until the save; a saved plan is display only.
-- Until v2.0.0 the page still opens PDFs with Windows (os.startfile) and picks files
-  with FilePicker; both only work when the app runs on the same machine.
+- PDFs are opened with Windows (os.startfile) from a local path: the client's path for
+  the saved drawing, or the file the user just picked with FilePicker. With a remote
+  client the saved drawing will be a downloaded temp file and a picked file will be
+  uploaded when the part is saved.
 """
 
 import os
@@ -18,7 +20,6 @@ from pathlib import Path
 
 import flet as ft
 
-from production_tracker import config
 from production_tracker.client import ValidationError
 from production_tracker.ui import theme, trace
 from production_tracker.ui import widgets as w
@@ -775,11 +776,16 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
         """Open the chosen new PDF, or else the part's saved drawing, with Windows."""
         if state["new_pdf"]:
             pdf_path = Path(state["new_pdf"])
+            if not pdf_path.is_file():
+                w.show_toast(page, "فایل نقشه‌ی انتخاب‌شده پیدا نشد.", "error")
+                return
         else:
-            pdf_path = config.DRAWINGS_DIR / state["current_pdf"]
-        if not pdf_path.is_file():
-            w.show_toast(page, "فایل نقشه‌ی این قطعه پیدا نشد.", "error")
-            return
+            try:
+                pdf_path = api.get_part_drawing_path(state["editing_id"])
+            except ValidationError as error:
+                trace.warn("PARTS.SHOW_PDF", str(error))
+                w.show_toast(page, str(error), "error")
+                return
         if not hasattr(os, "startfile"):
             w.show_toast(page, "باز کردن نقشه فقط در ویندوز ممکن است.", "error")
             return

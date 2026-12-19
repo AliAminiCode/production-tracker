@@ -1,4 +1,7 @@
-"""Tests of services.get_drawing_path (the PDF button), with tmp_path as the drawings folder."""
+"""Tests of services.get_drawing_path (the PDF button of a job) and
+services.get_part_drawing_path (the "show current PDF" button of the parts page),
+with tmp_path as the drawings folder.
+"""
 
 import pytest
 
@@ -48,3 +51,21 @@ def test_missing_drawing_file_is_rejected(seeded, tmp_path):
 def test_unknown_order_step_is_rejected(seeded, tmp_path):
     with pytest.raises(services.ValidationError):
         services.get_drawing_path(seeded, tmp_path, 999)
+
+
+def test_part_drawing_path_is_the_full_path_of_its_file(seeded, tmp_path):
+    (tmp_path / "body_polisher.pdf").write_bytes(b"%PDF-1.4")
+
+    path = services.get_part_drawing_path(seeded, tmp_path, _part_id(seeded, "P-001"))
+
+    assert path == tmp_path / "body_polisher.pdf"
+
+
+def test_part_drawing_missing_file_is_rejected(seeded, tmp_path):
+    with pytest.raises(services.ValidationError, match="پیدا نشد"):
+        services.get_part_drawing_path(seeded, tmp_path, _part_id(seeded, "P-001"))
+
+
+def test_part_drawing_of_unknown_part_is_rejected(seeded, tmp_path):
+    with pytest.raises(services.ValidationError, match="وجود ندارد"):
+        services.get_part_drawing_path(seeded, tmp_path, 999)

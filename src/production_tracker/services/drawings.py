@@ -109,6 +109,14 @@ def remove_orphan_drawings(
     return removed, failed
 
 
+def _existing_drawing(drawings_dir: Path, file_name: str) -> Path:
+    """Return the full path of a stored drawing, or raise a Persian error if missing."""
+    pdf_path = drawings_dir / file_name
+    if not pdf_path.is_file():
+        raise ValidationError("فایل نقشه‌ی این قطعه پیدا نشد.")
+    return pdf_path
+
+
 def get_drawing_path(
     conn: sqlite3.Connection, drawings_dir: Path, order_step_id: int
 ) -> Path:
@@ -116,7 +124,14 @@ def get_drawing_path(
     relative_path = db.get_drawing_pdf_path(conn, order_step_id)
     if relative_path is None:
         raise ValidationError("کار انتخاب‌شده وجود ندارد.")
-    pdf_path = drawings_dir / relative_path
-    if not pdf_path.is_file():
-        raise ValidationError("فایل نقشه‌ی این قطعه پیدا نشد.")
-    return pdf_path
+    return _existing_drawing(drawings_dir, relative_path)
+
+
+def get_part_drawing_path(
+    conn: sqlite3.Connection, drawings_dir: Path, part_id: int
+) -> Path:
+    """Return the full path of a part's saved drawing, or raise a Persian error."""
+    part = db.get_part(conn, part_id)
+    if part is None:
+        raise ValidationError("قطعه‌ی انتخاب‌شده وجود ندارد.")
+    return _existing_drawing(drawings_dir, part["drawing_pdf_path"])

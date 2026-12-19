@@ -20,6 +20,7 @@ from production_tracker.services.catalog import (
 from production_tracker.services.common import TIME_FORMAT, ValidationError
 from production_tracker.services.drawings import (
     get_drawing_path,
+    get_part_drawing_path,
     list_orphan_drawings,
     remove_orphan_drawings,
 )
@@ -70,6 +71,7 @@ __all__ = [
     "get_in_progress_steps",
     "get_multi_ordered_parts",
     "get_order_trace",
+    "get_part_drawing_path",
     "list_active_steps",
     "list_opc_steps",
     "list_operators",
