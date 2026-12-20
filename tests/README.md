@@ -1,6 +1,6 @@
 # Test guide
 
-All tests run with `pytest` against a **real SQLite database in memory** (`:memory:`), built from the real `schema.sql`. Nothing is faked except in the rollback tests, one locked-file test and one test that changes the current folder (see [Fakes](#fakes)).
+All tests run with `pytest` against a **real SQLite database in memory** (`:memory:`), built from the real `schema.sql`. Nothing is faked except in the rollback tests, one locked-file test, one test that changes the current folder and one API test that makes a service fail (see [Fakes](#fakes)).
 
 ```bash
 uv run pytest                               # run everything
@@ -31,6 +31,7 @@ The suite is not a classic test pyramid. Business rules and SQL are tightly coup
 | **Drawings folder cleanup** | Finding and removing PDFs in `drawings/` that no part uses | `test_orphan_drawings.py` |
 | **`services` output boundary** | No `sqlite3.Row` reaches the UI: every list and report service returns plain dicts with the declared keys | `test_services_boundary.py` |
 | **Client** | `LocalClient` mirrors the `services` functions: same names and parameters (without `conn` and `drawings_dir`), results and errors pass through | `test_client.py` |
+| **API** | `create_app` through FastAPI's `TestClient` on the seeded in-memory database: status codes, JSON and the mapping of `ValidationError` to HTTP 400 | `test_api.py` |
 | **Config** | Which settings file is read and how its paths resolve, with plain values and no real settings file | `test_config.py` |
 | **Seed** | Sample data and sample orders built through `services` | `test_seed.py` |
 | **Tree layout and rendering** | The pure layout function, and `build_tree_view` building a Flet control from real trace rows | `test_tree_layout.py`, `test_tree_view.py` |
@@ -47,6 +48,7 @@ Rollback tests prove that the real transaction leaves no half-written data and n
 - File-copy rollback tests patch `shutil.copy2` instead.
 - The locked-file test in `test_orphan_drawings.py` makes `Path.unlink` fail for one file, to simulate a PDF that Windows keeps open.
 - One test in `test_config.py` uses `monkeypatch.chdir` to move into a temporary folder, to prove that a relative path in the environment variable starts at the current folder.
+- One test in `test_api.py` replaces `services.list_workstations` with a function that raises `ValidationError`, to prove the error handler turns it into HTTP 400 (no read endpoint can fail by itself yet).
 
 Single-write functions (`create_workstation`, `update_workstation`, `update_operator`) have no rollback test: with one `INSERT` or `UPDATE` nothing can be left half-written. Functions that write several rows or copy a file (`create_order`, `complete_step`, `create_part_with_plan`, `update_part`) do have one.
 
