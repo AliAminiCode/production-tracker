@@ -1,15 +1,21 @@
 """Tests of the HTTP API (api.create_app) through FastAPI's TestClient.
 
 Covers the status codes and the JSON of the base-definition endpoints (workstations,
-operators, parts), and that a ValidationError from services reaches the client as
-HTTP 400 with its Persian message. The API gets a `connect` function, so these
-tests hand it the seeded in-memory connection (an in-memory database exists only
-inside the connection that created it).
+operators, parts) and of the production flow (orders, active jobs, finishing a
+step), that a ValidationError from services reaches the client as HTTP 400 with its
+Persian message, and that a wrongly typed number is refused with 422 before services
+sees it. The API gets a `connect` function, so these tests hand it the seeded
+in-memory connection (an in-memory database exists only inside the connection that
+created it).
 """
 
 from fastapi.testclient import TestClient
 
 from production_tracker import api, services
+
+ORDERED_AT = "2026-11-07 08:00:00"
+# The first step runs from 09:00 to 10:00, after the order time above.
+STEP_TIMES = {"started_at": "2026-11-07 09:00:00", "finished_at": "2026-11-07 10:00:00"}
 
 
 class _SharedConnection:
@@ -50,6 +56,26 @@ def _operator_id(conn, first_name, last_name):
         for op in services.list_operators(conn)
         if (op["first_name"], op["last_name"]) == (first_name, last_name)
     )
+
+
+def _part_id(conn, code):
+    return next(p["part_id"] for p in services.list_parts(conn) if p["code"] == code)
+
+
+def _first_job(conn, order_id):
+    """The active job of a new order at the cutting station (its root step)."""
+    rows = services.list_active_steps(conn, _station_id(conn, "برش"))
+    return next(row for row in rows if row["order_id"] == order_id)
+
+
+def _complete_body(conn, job, **changes):
+    body = {
+        "input_qty": job["expected_input_qty"],
+        "output_qty": job["expected_input_qty"],
+        "operator_id": services.list_operators(conn)[0]["operator_id"],
+        **STEP_TIMES,
+    }
+    return {**body, **changes}
 
 
 # ---------------------------------------------------------------- workstations
@@ -151,6 +177,143 @@ def test_opc_steps_of_a_part_are_listed(seeded):
 
     assert response.status_code == 200
     assert response.json() == services.list_opc_steps(seeded, part_id)
+
+
+# ---------------------------------------------------------------- orders
+
+
+def test_order_is_created_and_waits_at_the_first_station(seeded):
+    body = {"part_id": _part_id(seeded, "P-001"), "quantity": 5}
+
+    response = _client(seeded).post("/orders", json=body)
+
+    assert response.status_code == 201
+    order_id = response.json()["order_id"]
+    assert _first_job(seeded, order_id)["quantity"] == 5
+
+
+def test_order_time_can_be_given(seeded):
+    body = {
+        "part_id": _part_id(seeded, "P-001"),
+        "quantity": 5,
+        "ordered_at": ORDERED_AT,
+    }
+
+    order_id = _client(seeded).post("/orders", json=body).json()["order_id"]
+
+    row = seeded.execute(
+        "SELECT ordered_at FROM production_orders WHERE order_id = ?", (order_id,)
+    ).fetchone()
+    assert row["ordered_at"] == ORDERED_AT
+
+
+def test_order_for_an_unknown_part_is_a_400(seeded):
+    response = _client(seeded).post("/orders", json={"part_id": 999, "quantity": 5})
+
+    assert response.status_code == 400
+
+
+def test_order_quantity_above_the_limit_is_a_400(seeded):
+    body = {
+        "part_id": _part_id(seeded, "P-001"),
+        "quantity": services.MAX_ORDER_QUANTITY + 1,
+    }
+
+    response = _client(seeded).post("/orders", json=body)
+
+    assert response.status_code == 400
+
+
+def test_order_quantity_as_text_is_refused_with_422(seeded):
+    body = {"part_id": _part_id(seeded, "P-001"), "quantity": "5"}
+
+    response = _client(seeded).post("/orders", json=body)
+
+    assert response.status_code == 422
+    assert services.list_active_steps(seeded, _station_id(seeded, "برش")) == []
+
+
+# ---------------------------------------------------------------- active steps
+
+
+def test_active_steps_of_a_station_are_listed(seeded):
+    services.create_order(seeded, _part_id(seeded, "P-001"), 5, ORDERED_AT)
+    station_id = _station_id(seeded, "برش")
+
+    response = _client(seeded).get(f"/workstations/{station_id}/active-steps")
+
+    assert response.status_code == 200
+    assert response.json() == services.list_active_steps(seeded, station_id)
+    assert len(response.json()) == 1
+
+
+# ---------------------------------------------------------------- complete step
+
+
+def test_finishing_a_step_unlocks_the_next_station(seeded):
+    order_id = services.create_order(seeded, _part_id(seeded, "P-001"), 5, ORDERED_AT)
+    job = _first_job(seeded, order_id)
+
+    response = _client(seeded).post(
+        f"/order-steps/{job['order_step_id']}/complete",
+        json=_complete_body(seeded, job, output_qty=4),
+    )
+
+    assert response.status_code == 204
+    cnc = services.list_active_steps(seeded, _station_id(seeded, "فرزکاری CNC"))
+    assert [(r["order_id"], r["expected_input_qty"]) for r in cnc] == [(order_id, 4)]
+
+
+def test_wrong_input_quantity_is_a_400_and_the_step_stays_active(seeded):
+    order_id = services.create_order(seeded, _part_id(seeded, "P-001"), 5, ORDERED_AT)
+    job = _first_job(seeded, order_id)
+
+    response = _client(seeded).post(
+        f"/order-steps/{job['order_step_id']}/complete",
+        json=_complete_body(seeded, job, input_qty=4),
+    )
+
+    assert response.status_code == 400
+    assert _first_job(seeded, order_id)["order_step_id"] == job["order_step_id"]
+
+
+def test_missing_operator_is_a_400_with_the_persian_message(seeded):
+    order_id = services.create_order(seeded, _part_id(seeded, "P-001"), 5, ORDERED_AT)
+    job = _first_job(seeded, order_id)
+
+    response = _client(seeded).post(
+        f"/order-steps/{job['order_step_id']}/complete",
+        json=_complete_body(seeded, job, operator_id=None),
+    )
+
+    assert response.status_code == 400
+    assert "اپراتور" in response.json()["detail"]
+
+
+def test_finishing_an_unknown_step_is_a_400(seeded):
+    job = {"expected_input_qty": 5}
+
+    response = _client(seeded).post(
+        "/order-steps/999/complete", json=_complete_body(seeded, job)
+    )
+
+    assert response.status_code == 400
+
+
+def test_quantity_as_text_or_boolean_is_refused_with_422(seeded):
+    order_id = services.create_order(seeded, _part_id(seeded, "P-001"), 5, ORDERED_AT)
+    job = _first_job(seeded, order_id)
+    url = f"/order-steps/{job['order_step_id']}/complete"
+
+    as_text = _client(seeded).post(
+        url, json=_complete_body(seeded, job, output_qty="4")
+    )
+    as_bool = _client(seeded).post(
+        url, json=_complete_body(seeded, job, output_qty=True)
+    )
+
+    assert (as_text.status_code, as_bool.status_code) == (422, 422)
+    assert _first_job(seeded, order_id)["order_step_id"] == job["order_step_id"]
 
 
 # ---------------------------------------------------------------- errors

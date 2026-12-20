@@ -9,8 +9,10 @@ How it works:
   business rule and no SQL.
 - A ValidationError becomes HTTP 400 with {"detail": <Persian message>}, so every
   client is rejected the same way as the UI is.
-- Drawings (part creation and editing with a PDF) are not here yet: they need the
-  upload design that comes with HttpClient.
+- Quantities and ids in request bodies are StrictInt: pydantic must not turn "5"
+  into 5, or the exact-type checks of services would never see the bad value.
+- Drawings (part creation and editing with a PDF, opening a job's drawing) are not
+  here yet: they need the upload design that comes with HttpClient.
 """
 
 import sqlite3
@@ -19,7 +21,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictInt
 
 from production_tracker import services
 
@@ -31,6 +33,21 @@ class WorkstationIn(BaseModel):
 class OperatorIn(BaseModel):
     first_name: str
     last_name: str
+
+
+class OrderIn(BaseModel):
+    part_id: StrictInt
+    quantity: StrictInt
+    ordered_at: str | None = None
+
+
+class CompleteStepIn(BaseModel):
+    input_qty: StrictInt
+    output_qty: StrictInt
+    started_at: str
+    finished_at: str
+    # None is allowed here so services answers with its own Persian message
+    operator_id: StrictInt | None = None
 
 
 def create_app(connect: Callable[[], sqlite3.Connection]) -> FastAPI:
@@ -46,7 +63,6 @@ def create_app(connect: Callable[[], sqlite3.Connection]) -> FastAPI:
             conn.close()
 
     # One alias for every endpoint: a request-scoped connection from get_conn.
-    # Depends lives inside Annotated, so ruff's B008 has nothing to flag.
     Conn = Annotated[sqlite3.Connection, Depends(get_conn)]
 
     @app.exception_handler(services.ValidationError)
@@ -57,6 +73,8 @@ def create_app(connect: Callable[[], sqlite3.Connection]) -> FastAPI:
 
     # Plain `def`, not `async def`: FastAPI runs them in a worker thread, so the
     # blocking database calls do not freeze the event loop.
+
+    # ------------------------------------------------------------ base definitions
 
     @app.get("/workstations")
     def list_workstations(conn: Conn) -> list[services.Workstation]:
@@ -92,5 +110,30 @@ def create_app(connect: Callable[[], sqlite3.Connection]) -> FastAPI:
     @app.get("/parts/{part_id}/opc-steps")
     def list_opc_steps(part_id: int, conn: Conn) -> list[services.OpcStep]:
         return services.list_opc_steps(conn, part_id)
+
+    # ------------------------------------------------------------ production flow
+
+    @app.post("/orders", status_code=201)
+    def create_order(body: OrderIn, conn: Conn) -> dict[str, int]:
+        order_id = services.create_order(
+            conn, body.part_id, body.quantity, body.ordered_at
+        )
+        return {"order_id": order_id}
+
+    @app.get("/workstations/{workstation_id}/active-steps")
+    def list_active_steps(workstation_id: int, conn: Conn) -> list[services.ActiveStep]:
+        return services.list_active_steps(conn, workstation_id)
+
+    @app.post("/order-steps/{order_step_id}/complete", status_code=204)
+    def complete_step(order_step_id: int, body: CompleteStepIn, conn: Conn) -> None:
+        services.complete_step(
+            conn,
+            order_step_id,
+            body.input_qty,
+            body.output_qty,
+            body.started_at,
+            body.finished_at,
+            body.operator_id,
+        )
 
     return app
