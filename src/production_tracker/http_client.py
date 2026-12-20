@@ -1,4 +1,4 @@
-"""The network client: LocalClient methods without files, over HTTP (v2.0.0).
+"""The network client: the methods of LocalClient, over HTTP (v2.0.0).
 
 How it works:
 - HttpClient gets an httpx2.Client (`http`) that already knows the server address
@@ -10,11 +10,19 @@ How it works:
 - HTTP 400 is the API's answer to a ValidationError (a Persian message in `detail`);
   it becomes the same ValidationError again, so a page catches one error for both
   clients. Any other error status is raised as it is: it is not a broken rule.
-- The two methods that carry a PDF (create_part_with_plan, update_part) and the
-  drawing downloads are not here yet.
+- Drawings are local paths on this machine, like in LocalClient. A download is
+  written under its ORIGINAL file name into a temporary folder of its own and the
+  path is returned, so the page can open it. A picked PDF is uploaded under its own
+  file name. close() removes the downloaded files.
 """
 
-from typing import Any
+import json
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from email.message import Message
+from pathlib import Path, PureWindowsPath
+from typing import Any, BinaryIO
 
 import httpx2
 
@@ -33,16 +41,47 @@ from production_tracker.services import (
 
 __all__ = ["HttpClient", "ValidationError"]
 
+FALLBACK_DRAWING_NAME = "drawing.pdf"
+
+
+def _download_name(response: httpx2.Response) -> str:
+    """The original file name from Content-Disposition (plain or UTF-8 encoded)."""
+    message = Message()
+    message["content-disposition"] = response.headers.get("content-disposition", "")
+    name = message.get_filename() or FALLBACK_DRAWING_NAME
+    # Only the last part: a name must never reach outside its temporary folder.
+    return PureWindowsPath(name).name or FALLBACK_DRAWING_NAME
+
+
+@contextmanager
+def _open_pdf(source_pdf: str) -> Iterator[tuple[str, BinaryIO, str]]:
+    """Open the picked PDF as a multipart part under its own file name."""
+    path = Path(source_pdf)
+    if not path.is_file():
+        raise ValidationError("فایل نقشه‌ی انتخاب‌شده پیدا نشد.")
+    with path.open("rb") as handle:
+        yield path.name, handle, "application/pdf"
+
 
 class HttpClient:
     """Sends every request to the API server through one httpx2 client."""
 
     def __init__(self, http: httpx2.Client) -> None:
         self._http = http
+        # Created by the first download, so a client that never downloads makes none
+        self._downloads: tempfile.TemporaryDirectory | None = None
 
-    def _request(self, method: str, path: str, body: Any = None) -> httpx2.Response:
+    def close(self) -> None:
+        """Remove the drawings downloaded so far."""
+        if self._downloads is not None:
+            self._downloads.cleanup()
+            self._downloads = None
+
+    def _request(
+        self, method: str, path: str, body: Any = None, **kwargs: Any
+    ) -> httpx2.Response:
         """Send one request; 400 becomes ValidationError, other errors are raised."""
-        response = self._http.request(method, path, json=body)
+        response = self._http.request(method, path, json=body, **kwargs)
         if response.status_code == 400:
             raise ValidationError(response.json()["detail"])
         response.raise_for_status()
@@ -51,6 +90,16 @@ class HttpClient:
     def _get(self, path: str) -> Any:
         """GET a path and return its JSON."""
         return self._request("GET", path).json()
+
+    def _download(self, path: str) -> Path:
+        """GET a PDF, save it under its original name in its own folder, return it."""
+        response = self._request("GET", path)
+        if self._downloads is None:
+            self._downloads = tempfile.TemporaryDirectory(prefix="tracker-drawings-")
+        folder = Path(tempfile.mkdtemp(dir=self._downloads.name))
+        target = folder / _download_name(response)
+        target.write_bytes(response.content)
+        return target
 
     def list_workstations(self) -> list[Workstation]:
         return self._get("/workstations")
@@ -81,6 +130,28 @@ class HttpClient:
     def list_opc_steps(self, part_id: int) -> list[OpcStep]:
         return self._get(f"/parts/{part_id}/opc-steps")
 
+    def create_part_with_plan(
+        self, code: str, name: str, source_pdf: str, steps: list[dict]
+    ) -> int:
+        form = {"code": code, "name": name, "steps": json.dumps(steps)}
+        with _open_pdf(source_pdf) as pdf:
+            response = self._request("POST", "/parts", data=form, files={"pdf": pdf})
+        return response.json()["part_id"]
+
+    def update_part(
+        self,
+        part_id: int,
+        code: str,
+        name: str,
+        source_pdf: str | None = None,
+    ) -> None:
+        form = {"code": code, "name": name}
+        if not source_pdf:
+            self._request("PUT", f"/parts/{part_id}", data=form)
+            return
+        with _open_pdf(source_pdf) as pdf:
+            self._request("PUT", f"/parts/{part_id}", data=form, files={"pdf": pdf})
+
     def create_order(
         self, part_id: int, quantity: int, ordered_at: str | None = None
     ) -> int:
@@ -108,6 +179,9 @@ class HttpClient:
         }
         self._request("POST", f"/order-steps/{order_step_id}/complete", body)
 
+    def get_drawing_path(self, order_step_id: int) -> Path:
+        return self._download(f"/order-steps/{order_step_id}/drawing")
+
     def get_completed_orders(self) -> list[CompletedOrder]:
         return self._get("/reports/completed-orders")
 
@@ -119,3 +193,6 @@ class HttpClient:
 
     def get_in_progress_steps(self) -> list[InProgressStep]:
         return self._get("/reports/in-progress-steps")
+
+    def get_part_drawing_path(self, part_id: int) -> Path:
+        return self._download(f"/parts/{part_id}/drawing")

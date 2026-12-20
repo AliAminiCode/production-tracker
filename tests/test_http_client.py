@@ -1,10 +1,12 @@
-"""Tests of HttpClient (every method without a PDF): it mirrors LocalClient over HTTP.
+"""Tests of HttpClient: it mirrors LocalClient over HTTP.
 
 Covers the method signatures, that every read equals LocalClient's answer on the
-same database, that writes reach the database through the API, that HTTP 400
-becomes ValidationError and that any other error status is not hidden. The API
-runs in memory through FastAPI's TestClient, which is itself an httpx2 client, so
-no server and no network are needed.
+same database, that writes reach the database through the API, that drawings are
+downloaded and uploaded under their original file names, that HTTP 400 becomes
+ValidationError and that any other error status is not hidden. The API runs in
+memory through FastAPI's TestClient, which is itself an httpx2 client, so no server
+and no network are needed. The server's drawings folder is tmp_path/"drawings";
+files a user "picks" are made in tmp_path/"incoming".
 """
 
 import inspect
@@ -20,6 +22,9 @@ ORDERED_AT = "2026-11-07 08:00:00"
 # The first step runs from 09:00 to 10:00, after the order time above.
 STEP_START = "2026-11-07 09:00:00"
 STEP_END = "2026-11-07 10:00:00"
+PDF_BYTES = b"%PDF-1.4 test"
+# Only HttpClient has them: a LocalClient needs no clean-up of downloaded files
+HTTP_ONLY = {"close"}
 
 
 class _SharedConnection:
@@ -41,18 +46,25 @@ class _SharedConnection:
         pass
 
 
+def _drawings(tmp_path):
+    folder = tmp_path / "drawings"
+    folder.mkdir(exist_ok=True)
+    return folder
+
+
 def _clients(conn, tmp_path):
     """The same database behind an HttpClient (through the API) and a LocalClient."""
     shared = _SharedConnection(conn)
-    http = TestClient(api.create_app(lambda: shared, tmp_path))
-    return HttpClient(http), client.LocalClient(conn, tmp_path)
+    drawings = _drawings(tmp_path)
+    http = TestClient(api.create_app(lambda: shared, drawings))
+    return HttpClient(http), client.LocalClient(conn, drawings)
 
 
 def _public_methods(cls):
     return [
         name
         for name, _ in inspect.getmembers(cls, inspect.isfunction)
-        if not name.startswith("_")
+        if not name.startswith("_") and name not in HTTP_ONLY
     ]
 
 
@@ -65,6 +77,12 @@ def test_method_has_the_parameters_of_the_local_client_method(name):
     http_method = getattr(HttpClient, name)
 
     assert _parameters(http_method) == _parameters(getattr(client.LocalClient, name))
+
+
+def test_every_local_client_method_exists_on_the_http_client():
+    assert _public_methods(client.LocalClient) == [
+        name for name in _public_methods(HttpClient)
+    ]
 
 
 def test_validation_error_is_the_error_the_local_client_raises():
@@ -237,3 +255,195 @@ def test_missing_operator_is_a_validation_error(seeded, tmp_path):
 
     with pytest.raises(client.ValidationError, match="اپراتور"):
         http.complete_step(job["order_step_id"], 5, 5, STEP_START, STEP_END, None)
+
+
+# ---------------------------------------------------------------- drawings
+
+
+def _picked(tmp_path, name="roller.pdf", content=PDF_BYTES):
+    """A PDF the user picked: a real file outside the server's drawings folder."""
+    folder = tmp_path / "incoming"
+    folder.mkdir(exist_ok=True)
+    path = folder / name
+    path.write_bytes(content)
+    return str(path)
+
+
+def _plan(local):
+    cut = next(w for w in local.list_workstations() if w["name"] == "برش")
+    return [
+        {
+            "step_no": 1,
+            "workstation_id": cut["workstation_id"],
+            "parent_step_no": None,
+            "description": "برش ورق",
+        }
+    ]
+
+
+def _saved_part(local, code):
+    return next(p for p in local.list_parts() if p["code"] == code)
+
+
+def test_part_drawing_is_downloaded_under_its_name_with_its_bytes(seeded, tmp_path):
+    http, local = _clients(seeded, tmp_path)
+    (_drawings(tmp_path) / "body_polisher.pdf").write_bytes(PDF_BYTES)
+    part_id = _saved_part(local, "P-001")["part_id"]
+
+    path = http.get_part_drawing_path(part_id)
+
+    assert (path.name, path.read_bytes()) == ("body_polisher.pdf", PDF_BYTES)
+    http.close()
+
+
+def test_job_drawing_is_downloaded(seeded, tmp_path):
+    http, local = _clients(seeded, tmp_path)
+    (_drawings(tmp_path) / "body_polisher.pdf").write_bytes(PDF_BYTES)
+    order_id = local.create_order(local.list_parts()[0]["part_id"], 5, ORDERED_AT)
+    job = _job_of(local, order_id)
+
+    path = http.get_drawing_path(job["order_step_id"])
+
+    assert (path.name, path.read_bytes()) == ("body_polisher.pdf", PDF_BYTES)
+    http.close()
+
+
+def test_every_download_gets_its_own_folder(seeded, tmp_path):
+    http, local = _clients(seeded, tmp_path)
+    (_drawings(tmp_path) / "body_polisher.pdf").write_bytes(PDF_BYTES)
+    part_id = _saved_part(local, "P-001")["part_id"]
+
+    first = http.get_part_drawing_path(part_id)
+    second = http.get_part_drawing_path(part_id)
+
+    assert first != second
+    assert first.is_file() and second.is_file()
+    http.close()
+
+
+def test_close_removes_the_downloaded_files(seeded, tmp_path):
+    http, local = _clients(seeded, tmp_path)
+    (_drawings(tmp_path) / "body_polisher.pdf").write_bytes(PDF_BYTES)
+    path = http.get_part_drawing_path(_saved_part(local, "P-001")["part_id"])
+
+    http.close()
+
+    assert not path.exists()
+
+
+def test_close_without_a_download_is_harmless(seeded, tmp_path):
+    http, _local = _clients(seeded, tmp_path)
+
+    http.close()
+
+
+def test_missing_drawing_file_is_a_validation_error(seeded, tmp_path):
+    http, local = _clients(seeded, tmp_path)
+
+    with pytest.raises(client.ValidationError, match="پیدا نشد"):
+        http.get_part_drawing_path(_saved_part(local, "P-001")["part_id"])
+
+
+def test_drawing_of_an_unknown_part_is_a_validation_error(seeded, tmp_path):
+    http, _local = _clients(seeded, tmp_path)
+
+    with pytest.raises(client.ValidationError, match="وجود ندارد"):
+        http.get_part_drawing_path(999)
+
+
+def test_part_is_created_with_its_plan_and_the_pdf_is_copied(seeded, tmp_path):
+    http, local = _clients(seeded, tmp_path)
+
+    part_id = http.create_part_with_plan(
+        "P-003", "دسته‌ی نورد", _picked(tmp_path), _plan(local)
+    )
+
+    saved = _saved_part(local, "P-003")
+    assert (saved["part_id"], saved["drawing_pdf_path"]) == (part_id, "roller.pdf")
+    assert (_drawings(tmp_path) / "roller.pdf").read_bytes() == PDF_BYTES
+    assert len(local.list_opc_steps(part_id)) == 1
+
+
+def test_uploaded_drawing_with_a_persian_name_comes_back_under_that_name(
+    seeded, tmp_path
+):
+    http, local = _clients(seeded, tmp_path)
+    part_id = http.create_part_with_plan(
+        "P-003", "دسته‌ی نورد", _picked(tmp_path, "نقشه.pdf"), _plan(local)
+    )
+
+    path = http.get_part_drawing_path(part_id)
+
+    assert (path.name, path.read_bytes()) == ("نقشه.pdf", PDF_BYTES)
+    http.close()
+
+
+def test_file_that_is_not_a_pdf_is_a_validation_error_and_nothing_is_saved(
+    seeded, tmp_path
+):
+    http, local = _clients(seeded, tmp_path)
+    parts_before = local.list_parts()
+
+    with pytest.raises(client.ValidationError, match="PDF"):
+        http.create_part_with_plan(
+            "P-003", "دسته", _picked(tmp_path, "roller.txt"), _plan(local)
+        )
+
+    assert local.list_parts() == parts_before
+    assert list(_drawings(tmp_path).iterdir()) == []
+
+
+def test_drawing_name_already_in_the_folder_is_rejected_and_not_overwritten(
+    seeded, tmp_path
+):
+    http, local = _clients(seeded, tmp_path)
+    (_drawings(tmp_path) / "roller.pdf").write_bytes(b"old")
+    parts_before = local.list_parts()
+
+    with pytest.raises(client.ValidationError):
+        http.create_part_with_plan("P-003", "دسته", _picked(tmp_path), _plan(local))
+
+    assert local.list_parts() == parts_before
+    assert (_drawings(tmp_path) / "roller.pdf").read_bytes() == b"old"
+
+
+def test_picked_file_that_does_not_exist_is_a_validation_error(seeded, tmp_path):
+    http, local = _clients(seeded, tmp_path)
+    parts_before = local.list_parts()
+
+    with pytest.raises(client.ValidationError, match="پیدا نشد"):
+        http.create_part_with_plan(
+            "P-003", "دسته", str(tmp_path / "missing.pdf"), _plan(local)
+        )
+
+    assert local.list_parts() == parts_before
+
+
+def test_part_is_edited_without_a_file_and_keeps_its_drawing(seeded, tmp_path):
+    http, local = _clients(seeded, tmp_path)
+    part_id = _saved_part(local, "P-001")["part_id"]
+
+    http.update_part(part_id, "P-001", "نام تازه")
+
+    saved = _saved_part(local, "P-001")
+    assert (saved["name"], saved["drawing_pdf_path"]) == (
+        "نام تازه",
+        "body_polisher.pdf",
+    )
+
+
+def test_part_drawing_is_replaced_by_a_picked_file(seeded, tmp_path):
+    http, local = _clients(seeded, tmp_path)
+    part_id = _saved_part(local, "P-001")["part_id"]
+
+    http.update_part(part_id, "P-001", "بدنه", _picked(tmp_path, "replacement.pdf"))
+
+    assert _saved_part(local, "P-001")["drawing_pdf_path"] == "replacement.pdf"
+    assert (_drawings(tmp_path) / "replacement.pdf").read_bytes() == PDF_BYTES
+
+
+def test_editing_an_unknown_part_is_a_validation_error(seeded, tmp_path):
+    http, _local = _clients(seeded, tmp_path)
+
+    with pytest.raises(client.ValidationError):
+        http.update_part(999, "P-999", "نام")
