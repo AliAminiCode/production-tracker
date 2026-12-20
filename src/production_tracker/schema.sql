@@ -12,12 +12,22 @@ CREATE TABLE parts (
     drawing_pdf_path TEXT NOT NULL  -- relative to the drawings/ folder
 );
 
-CREATE TABLE operators (
-    operator_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    first_name  TEXT NOT NULL,
-    last_name   TEXT NOT NULL,
+-- Everyone who works in the system. A user with no username and password is an
+-- operator who cannot log in (an admin records steps for them).
+CREATE TABLE users (
+    user_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    first_name    TEXT NOT NULL,
+    last_name     TEXT NOT NULL,
+    username      TEXT UNIQUE,  -- NULL = cannot log in
+    password_hash TEXT,         -- NULL = cannot log in
+    role          TEXT NOT NULL DEFAULT 'operator'
+                  CHECK (role IN ('admin', 'operator', 'customer')),
+    is_active     INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
     UNIQUE (first_name, last_name)
 );
+
+-- At most one admin
+CREATE UNIQUE INDEX uq_users_one_admin ON users (role) WHERE role = 'admin';
 
 CREATE TABLE opc_steps (
     step_id        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -55,7 +65,7 @@ CREATE TABLE order_steps (
     output_qty    INTEGER CHECK (output_qty >= 0),  -- input_qty - output_qty = scrap
     started_at    TEXT,
     finished_at   TEXT,
-    operator_id   INTEGER REFERENCES operators (operator_id) ON DELETE RESTRICT,
+    operator_id   INTEGER REFERENCES users (user_id) ON DELETE RESTRICT,
     UNIQUE (order_id, step_id),
     CHECK (output_qty <= input_qty),
     CHECK (finished_at >= started_at),

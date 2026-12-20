@@ -62,7 +62,7 @@ def _station_id(conn, name):
 
 def _operator_id(conn, first_name, last_name):
     return next(
-        op["operator_id"]
+        op["user_id"]
         for op in services.list_operators(conn)
         if (op["first_name"], op["last_name"]) == (first_name, last_name)
     )
@@ -82,7 +82,7 @@ def _complete_body(conn, job, **changes):
     body = {
         "input_qty": job["expected_input_qty"],
         "output_qty": job["expected_input_qty"],
-        "operator_id": services.list_operators(conn)[0]["operator_id"],
+        "operator_id": services.list_operators(conn)[0]["user_id"],
         **STEP_TIMES,
     }
     return {**body, **changes}

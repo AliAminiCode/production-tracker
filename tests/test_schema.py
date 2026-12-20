@@ -1,6 +1,6 @@
 """Database constraints tested with raw SQL, without services.
 
-Sections: foreign keys, UNIQUE, orders and steps, done steps.
+Sections: foreign keys, UNIQUE, orders and steps, done steps, users.
 """
 
 import sqlite3
@@ -21,7 +21,7 @@ def _prepare_order(conn: sqlite3.Connection) -> None:
         "INSERT INTO opc_steps (part_id, workstation_id, parent_step_id, step_no, description) "
         "VALUES (1, 1, NULL, 1, 'root')"
     )
-    conn.execute("INSERT INTO operators (first_name, last_name) VALUES ('Ali', 'Test')")
+    conn.execute("INSERT INTO users (first_name, last_name) VALUES ('Ali', 'Test')")
     conn.execute(
         "INSERT INTO production_orders (part_id, quantity, ordered_at) "
         "VALUES (1, 10, '2026-11-07 07:00:00')"
@@ -61,7 +61,7 @@ def test_foreign_keys_are_enforced(conn):
     ("table", "column"),
     [
         ("workstations", "workstation_id"),
-        ("operators", "operator_id"),
+        ("users", "user_id"),
         ("opc_steps", "step_id"),
         ("parts", "part_id"),
     ],
@@ -105,12 +105,10 @@ def test_duplicate_workstation_name_is_rejected(conn):
         conn.execute("INSERT INTO workstations (name) VALUES ('Cut')")
 
 
-def test_duplicate_operator_full_name_is_rejected(conn):
+def test_duplicate_user_full_name_is_rejected(conn):
     _prepare_order(conn)
     with pytest.raises(sqlite3.IntegrityError):
-        conn.execute(
-            "INSERT INTO operators (first_name, last_name) VALUES ('Ali', 'Test')"
-        )
+        conn.execute("INSERT INTO users (first_name, last_name) VALUES ('Ali', 'Test')")
 
 
 def test_duplicate_step_number_in_one_part_is_rejected(conn):
@@ -249,3 +247,74 @@ def test_boundary_values_are_accepted(conn, values):
     # The checks use <= and >=, so the exact limit is allowed
     _prepare_order(conn)
     _insert_order_step(conn, **values)
+
+
+# ---------------------------------------------------------------- users
+
+
+def _insert_user(conn, first_name="Sara", last_name="Test", **columns):
+    """Insert a user; pass username, role, ... as keyword values."""
+    names = ["first_name", "last_name", *columns]
+    values = [first_name, last_name, *columns.values()]
+    conn.execute(
+        f"INSERT INTO users ({', '.join(names)}) "
+        f"VALUES ({', '.join('?' * len(values))})",
+        values,
+    )
+
+
+def test_new_user_is_an_active_operator_who_cannot_log_in(conn):
+    _insert_user(conn)
+
+    row = conn.execute("SELECT * FROM users").fetchone()
+
+    assert (row["role"], row["is_active"]) == ("operator", 1)
+    assert (row["username"], row["password_hash"]) == (None, None)
+
+
+@pytest.mark.parametrize("role", ["admin", "operator", "customer"])
+def test_each_role_is_accepted(conn, role):
+    _insert_user(conn, role=role)
+
+
+def test_unknown_role_is_rejected(conn):
+    with pytest.raises(sqlite3.IntegrityError):
+        _insert_user(conn, role="manager")
+
+
+def test_second_admin_is_rejected(conn):
+    _insert_user(conn, "Ali", "Admin", role="admin")
+
+    with pytest.raises(sqlite3.IntegrityError):
+        _insert_user(conn, "Sara", "Admin", role="admin")
+
+
+def test_many_users_of_other_roles_can_live_beside_the_admin(conn):
+    _insert_user(conn, "Ali", "Admin", role="admin")
+    _insert_user(conn, "Sara", "One")
+    _insert_user(conn, "Reza", "Two")
+    _insert_user(conn, "Mina", "Three", role="customer")
+    _insert_user(conn, "Omid", "Four", role="customer")
+
+
+def test_duplicate_username_is_rejected(conn):
+    _insert_user(conn, "Ali", "One", username="ali")
+
+    with pytest.raises(sqlite3.IntegrityError):
+        _insert_user(conn, "Sara", "Two", username="ali")
+
+
+def test_users_without_a_username_do_not_clash(conn):
+    # SQLite allows any number of NULLs in a UNIQUE column
+    _insert_user(conn, "Ali", "One")
+    _insert_user(conn, "Sara", "Two")
+
+
+@pytest.mark.parametrize("value", [0, 1])
+def test_is_active_flag_accepts_zero_and_one(conn, value):
+    _insert_user(conn, is_active=value)
+
+
+def test_is_active_flag_rejects_other_values(conn):
+    with pytest.raises(sqlite3.IntegrityError):
+        _insert_user(conn, is_active=2)

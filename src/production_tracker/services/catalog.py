@@ -89,12 +89,12 @@ def update_operator(
     if not clean_last:
         raise ValidationError("نام خانوادگی اپراتور نمی‌تواند خالی باشد.")
     operators = db.list_operators(conn)
-    if not any(op["operator_id"] == operator_id for op in operators):
+    if not any(op["user_id"] == operator_id for op in operators):
         raise ValidationError("اپراتور انتخاب‌شده وجود ندارد.")
     # The operator itself is skipped, so saving its own name again is not a duplicate.
     key = (_normalize_name(clean_first), _normalize_name(clean_last))
     if any(
-        op["operator_id"] != operator_id
+        op["user_id"] != operator_id
         and (_normalize_name(op["first_name"]), _normalize_name(op["last_name"])) == key
         for op in operators
     ):

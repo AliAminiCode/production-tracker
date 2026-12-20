@@ -88,7 +88,7 @@ def complete_step(
     if operator_id is None:
         raise ValidationError("انتخاب اپراتور الزامی است.")
     if type(operator_id) is not int or not any(
-        op["operator_id"] == operator_id for op in db.list_operators(conn)
+        op["user_id"] == operator_id for op in db.list_operators(conn)
     ):
         raise ValidationError("اپراتور انتخاب‌شده وجود ندارد.")
     start = _parse_time(started_at, "زمان شروع")

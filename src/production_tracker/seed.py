@@ -68,7 +68,7 @@ def populate_sample_orders(conn) -> None:
     """Create three sample orders through services (needs populate_definitions first)."""
     stations = {w["name"]: w["workstation_id"] for w in db.list_workstations(conn)}
     parts = {p["code"]: p["part_id"] for p in db.list_parts(conn)}
-    operator_id = db.list_operators(conn)[0]["operator_id"]
+    operator_id = db.list_operators(conn)[0]["user_id"]
 
     # Order 1: fully completed chain with a little scrap in two steps (20 -> 18 delivered)
     finished = services.create_order(conn, parts["P-001"], 20, "2026-11-03 08:00:00")

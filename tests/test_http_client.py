@@ -181,9 +181,7 @@ def test_operator_is_created_and_renamed_through_the_api(seeded, tmp_path):
     operator_id = http.create_operator("یاسر", "کاظمی")
     http.update_operator(operator_id, "یاسر", "نوری")
 
-    saved = next(
-        op for op in local.list_operators() if op["operator_id"] == operator_id
-    )
+    saved = next(op for op in local.list_operators() if op["user_id"] == operator_id)
     assert (saved["first_name"], saved["last_name"]) == ("یاسر", "نوری")
 
 
@@ -224,7 +222,7 @@ def test_finishing_a_step_unlocks_the_next_one(seeded, tmp_path):
     http, local = _clients(seeded, tmp_path)
     order_id = http.create_order(local.list_parts()[0]["part_id"], 5, ORDERED_AT)
     job = _job_of(local, order_id)
-    operator_id = local.list_operators()[0]["operator_id"]
+    operator_id = local.list_operators()[0]["user_id"]
 
     http.complete_step(job["order_step_id"], 5, 4, STEP_START, STEP_END, operator_id)
 
@@ -238,7 +236,7 @@ def test_wrong_input_quantity_is_a_validation_error_and_the_step_stays_active(
     http, local = _clients(seeded, tmp_path)
     order_id = http.create_order(local.list_parts()[0]["part_id"], 5, ORDERED_AT)
     job = _job_of(local, order_id)
-    operator_id = local.list_operators()[0]["operator_id"]
+    operator_id = local.list_operators()[0]["user_id"]
 
     with pytest.raises(client.ValidationError):
         http.complete_step(

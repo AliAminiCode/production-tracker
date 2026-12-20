@@ -297,7 +297,7 @@ def build_operator_page(page: ft.Page, api) -> ft.Control:
         operator_box = w.dropdown(
             "انتخاب اپراتور",
             [
-                (str(op["operator_id"]), f"{op['first_name']} {op['last_name']}")
+                (str(op["user_id"]), f"{op['first_name']} {op['last_name']}")
                 for op in operators
             ],
         )

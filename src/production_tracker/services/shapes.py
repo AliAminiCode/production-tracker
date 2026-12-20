@@ -24,9 +24,9 @@ class Workstation(TypedDict):
 
 
 class Operator(TypedDict):
-    """One operator."""
+    """One operator (a user who records steps)."""
 
-    operator_id: int
+    user_id: int
     first_name: str
     last_name: str
 

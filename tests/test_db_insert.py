@@ -17,7 +17,7 @@ def test_insert_definitions_and_opc_tree(conn):
         "SELECT * FROM opc_steps WHERE step_id = ?", (child_id,)
     ).fetchone()
     operator = conn.execute(
-        "SELECT first_name FROM operators WHERE operator_id = ?", (operator_id,)
+        "SELECT first_name FROM users WHERE user_id = ?", (operator_id,)
     ).fetchone()
 
     assert root["parent_step_id"] is None

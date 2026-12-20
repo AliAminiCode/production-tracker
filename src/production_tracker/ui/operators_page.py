@@ -179,11 +179,11 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
     def start_edit(operator) -> None:
         reset_form()
         state["mode"] = MODE_EDIT
-        state["editing_id"] = operator["operator_id"]
+        state["editing_id"] = operator["user_id"]
         first_box.value = operator["first_name"]
         last_box.value = operator["last_name"]
         sync_mode()
-        trace.ok("OPERATORS.EDIT", f"operator {operator['operator_id']}")
+        trace.ok("OPERATORS.EDIT", f"operator {operator['user_id']}")
         page.update()
 
     def close_panel() -> None:

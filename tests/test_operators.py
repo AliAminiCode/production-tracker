@@ -11,7 +11,7 @@ def _full_names(conn):
 
 def _operator_id(conn, first_name, last_name):
     return next(
-        op["operator_id"]
+        op["user_id"]
         for op in db.list_operators(conn)
         if (op["first_name"], op["last_name"]) == (first_name, last_name)
     )
@@ -21,7 +21,7 @@ def test_create_operator_saves_stripped_names_and_returns_its_id(conn):
     operator_id = services.create_operator(conn, "  یاسر ", " کاظمی  ")
 
     row = conn.execute(
-        "SELECT first_name, last_name FROM operators WHERE operator_id = ?",
+        "SELECT first_name, last_name FROM users WHERE user_id = ?",
         (operator_id,),
     ).fetchone()
     assert (row["first_name"], row["last_name"]) == ("یاسر", "کاظمی")
@@ -87,7 +87,7 @@ def test_update_operator_saves_the_stripped_names(seeded):
     services.update_operator(seeded, operator_id, "  یاسر ", " کاظمی  ")
 
     row = seeded.execute(
-        "SELECT first_name, last_name FROM operators WHERE operator_id = ?",
+        "SELECT first_name, last_name FROM users WHERE user_id = ?",
         (operator_id,),
     ).fetchone()
     assert (row["first_name"], row["last_name"]) == ("یاسر", "کاظمی")
@@ -171,3 +171,17 @@ def test_update_can_fix_arabic_letters_in_its_own_name(conn):
     services.update_operator(conn, operator_id, "یاسر", "کاظمی")
 
     assert _full_names(conn) == [("یاسر", "کاظمی")]
+
+
+# ---------------------------------------------------------------- password hash
+
+
+def test_the_password_hash_never_leaves_the_core(seeded):
+    seeded.execute(
+        "UPDATE users SET username = 'reza', password_hash = 'secret' WHERE user_id = 1"
+    )
+
+    rows = services.list_operators(seeded)
+
+    assert all(set(row) == {"user_id", "first_name", "last_name"} for row in rows)
+    assert "secret" not in str(rows)

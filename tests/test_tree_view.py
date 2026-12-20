@@ -13,7 +13,7 @@ ORDERED_AT = "2026-11-07 08:00:00"
 
 def _finish_step(conn, order_id: int, step_no: int) -> None:
     """Complete one active step; step N runs from (8 + N):00 to (9 + N):00."""
-    operator_id = services.list_operators(conn)[0]["operator_id"]
+    operator_id = services.list_operators(conn)[0]["user_id"]
     for station in services.list_workstations(conn):
         for row in services.list_active_steps(conn, station["workstation_id"]):
             if row["order_id"] == order_id and row["step_no"] == step_no:

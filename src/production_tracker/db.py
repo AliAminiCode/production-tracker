@@ -43,7 +43,7 @@ def update_workstation(conn: sqlite3.Connection, workstation_id: int, name: str)
 def insert_operator(conn: sqlite3.Connection, first_name: str, last_name: str) -> int:
     """Insert an operator and return its new id."""
     cursor = conn.execute(
-        "INSERT INTO operators (first_name, last_name) VALUES (?, ?)",
+        "INSERT INTO users (first_name, last_name) VALUES (?, ?)",
         (first_name, last_name),
     )
     return cursor.lastrowid
@@ -54,7 +54,7 @@ def update_operator(
 ) -> int:
     """Change an operator's names; return rows changed (0 if the id is unknown)."""
     cursor = conn.execute(
-        "UPDATE operators SET first_name = ?, last_name = ? WHERE operator_id = ?",
+        "UPDATE users SET first_name = ?, last_name = ? WHERE user_id = ?",
         (first_name, last_name, operator_id),
     )
     return cursor.rowcount
@@ -107,8 +107,10 @@ def list_workstations(conn: sqlite3.Connection) -> list[sqlite3.Row]:
 
 def list_operators(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     """Return all operators ordered by last name, then first name."""
+    # Explicit columns: the password hash must never leave the db layer
     return conn.execute(
-        "SELECT * FROM operators ORDER BY last_name, first_name"
+        "SELECT user_id, first_name, last_name FROM users "
+        "ORDER BY last_name, first_name"
     ).fetchall()
 
 
@@ -333,7 +335,7 @@ def list_order_trace(conn: sqlite3.Connection, order_id: int) -> list[sqlite3.Ro
                -- Self JOIN: parent_step_id is an internal id, so join again for the parent's step_no.
                parent.step_no AS previous_step_no,
                order_steps.status,
-               operators.first_name, operators.last_name,
+               users.first_name, users.last_name,
                order_steps.input_qty, order_steps.output_qty,
                order_steps.input_qty - order_steps.output_qty AS scrap_qty,
                order_steps.started_at, order_steps.finished_at
@@ -341,7 +343,7 @@ def list_order_trace(conn: sqlite3.Connection, order_id: int) -> list[sqlite3.Ro
         JOIN opc_steps ON opc_steps.step_id = order_steps.step_id
         JOIN workstations ON workstations.workstation_id = opc_steps.workstation_id
         LEFT JOIN opc_steps AS parent ON parent.step_id = opc_steps.parent_step_id
-        LEFT JOIN operators ON operators.operator_id = order_steps.operator_id
+        LEFT JOIN users ON users.user_id = order_steps.operator_id
         WHERE order_steps.order_id = ?
         ORDER BY opc_steps.step_no
         """,
