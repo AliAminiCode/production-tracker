@@ -1,21 +1,24 @@
 """Tests of the HTTP API (api.create_app) through FastAPI's TestClient.
 
 Covers the status codes and the JSON of the base-definition endpoints (workstations,
-operators, parts) and of the production flow (orders, active jobs, finishing a
-step), that a ValidationError from services reaches the client as HTTP 400 with its
-Persian message, and that a wrongly typed number is refused with 422 before services
-sees it. The API gets a `connect` function, so these tests hand it the seeded
-in-memory connection (an in-memory database exists only inside the connection that
-created it).
+operators, parts), the production flow (orders, active jobs, finishing a step) and
+the reports, that a ValidationError from services reaches the client as HTTP 400
+with its Persian message, and that a wrongly typed number is refused with 422 before
+services sees it. The API gets a `connect` function, so these tests hand it the
+seeded in-memory connection (an in-memory database exists only inside the
+connection that created it).
 """
 
 from fastapi.testclient import TestClient
 
-from production_tracker import api, services
+from production_tracker import api, seed, services
 
 ORDERED_AT = "2026-11-07 08:00:00"
 # The first step runs from 09:00 to 10:00, after the order time above.
-STEP_TIMES = {"started_at": "2026-11-07 09:00:00", "finished_at": "2026-11-07 10:00:00"}
+STEP_TIMES = {
+    "started_at": "2026-11-07 09:00:00",
+    "finished_at": "2026-11-07 10:00:00",
+}
 
 
 class _SharedConnection:
@@ -314,6 +317,67 @@ def test_quantity_as_text_or_boolean_is_refused_with_422(seeded):
 
     assert (as_text.status_code, as_bool.status_code) == (422, 422)
     assert _first_job(seeded, order_id)["order_step_id"] == job["order_step_id"]
+
+
+# ---------------------------------------------------------------- reports
+
+
+def test_reports_are_empty_lists_without_orders(seeded):
+    client = _client(seeded)
+
+    assert client.get("/reports/completed-orders").json() == []
+    assert client.get("/reports/multi-ordered-parts").json() == []
+    assert client.get("/reports/in-progress-steps").json() == []
+
+
+def test_completed_orders_are_listed_with_the_delivered_quantity(seeded):
+    seed.populate_sample_orders(seeded)
+
+    response = _client(seeded).get("/reports/completed-orders")
+
+    assert response.status_code == 200
+    assert response.json() == services.get_completed_orders(seeded)
+    assert [row["delivered_qty"] for row in response.json()] == [18]
+
+
+def test_multi_ordered_parts_are_listed(seeded):
+    seed.populate_sample_orders(seeded)
+
+    response = _client(seeded).get("/reports/multi-ordered-parts")
+
+    assert response.status_code == 200
+    rows = response.json()
+    assert [(r["code"], r["order_count"], r["total_quantity"]) for r in rows] == [
+        ("P-001", 2, 30)
+    ]
+
+
+def test_in_progress_steps_are_listed(seeded):
+    seed.populate_sample_orders(seeded)
+
+    response = _client(seeded).get("/reports/in-progress-steps")
+
+    assert response.status_code == 200
+    assert response.json() == services.get_in_progress_steps(seeded)
+    assert len(response.json()) == 2
+
+
+def test_order_trace_lists_every_step_of_the_order(seeded):
+    seed.populate_sample_orders(seeded)
+    order_id = services.get_completed_orders(seeded)[0]["order_id"]
+
+    response = _client(seeded).get(f"/orders/{order_id}/trace")
+
+    assert response.status_code == 200
+    assert response.json() == services.get_order_trace(seeded, order_id)
+    assert [row["scrap_qty"] for row in response.json()] == [0, 1, 0, 1]
+
+
+def test_trace_of_an_unknown_order_is_a_400(seeded):
+    response = _client(seeded).get("/orders/999/trace")
+
+    assert response.status_code == 400
+    assert "وجود ندارد" in response.json()["detail"]
 
 
 # ---------------------------------------------------------------- errors

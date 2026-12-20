@@ -11,8 +11,8 @@ How it works:
   client is rejected the same way as the UI is.
 - Quantities and ids in request bodies are StrictInt: pydantic must not turn "5"
   into 5, or the exact-type checks of services would never see the bad value.
-- Drawings (part creation and editing with a PDF, opening a job's drawing) are not
-  here yet: they need the upload design that comes with HttpClient.
+- Drawings (part creation and editing with a PDF, opening a drawing) are not here
+  yet: they need the upload design that comes with HttpClient.
 """
 
 import sqlite3
@@ -135,5 +135,23 @@ def create_app(connect: Callable[[], sqlite3.Connection]) -> FastAPI:
             body.finished_at,
             body.operator_id,
         )
+
+    # ------------------------------------------------------------ reports (read only)
+
+    @app.get("/reports/completed-orders")
+    def completed_orders(conn: Conn) -> list[services.CompletedOrder]:
+        return services.get_completed_orders(conn)
+
+    @app.get("/reports/multi-ordered-parts")
+    def multi_ordered_parts(conn: Conn) -> list[services.MultiOrderedPart]:
+        return services.get_multi_ordered_parts(conn)
+
+    @app.get("/reports/in-progress-steps")
+    def in_progress_steps(conn: Conn) -> list[services.InProgressStep]:
+        return services.get_in_progress_steps(conn)
+
+    @app.get("/orders/{order_id}/trace")
+    def order_trace(order_id: int, conn: Conn) -> list[services.TraceStep]:
+        return services.get_order_trace(conn, order_id)
 
     return app
