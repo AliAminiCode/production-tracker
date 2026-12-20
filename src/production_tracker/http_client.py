@@ -1,4 +1,4 @@
-"""The network client: the read-only methods of LocalClient, over HTTP (v2.0.0).
+"""The network client: LocalClient methods without files, over HTTP (v2.0.0).
 
 How it works:
 - HttpClient gets an httpx2.Client (`http`) that already knows the server address
@@ -10,6 +10,8 @@ How it works:
 - HTTP 400 is the API's answer to a ValidationError (a Persian message in `detail`);
   it becomes the same ValidationError again, so a page catches one error for both
   clients. Any other error status is raised as it is: it is not a broken rule.
+- The two methods that carry a PDF (create_part_with_plan, update_part) and the
+  drawing downloads are not here yet.
 """
 
 from typing import Any
@@ -38,19 +40,40 @@ class HttpClient:
     def __init__(self, http: httpx2.Client) -> None:
         self._http = http
 
-    def _get(self, path: str) -> Any:
-        """GET a path and return its JSON; 400 becomes ValidationError."""
-        response = self._http.get(path)
+    def _request(self, method: str, path: str, body: Any = None) -> httpx2.Response:
+        """Send one request; 400 becomes ValidationError, other errors are raised."""
+        response = self._http.request(method, path, json=body)
         if response.status_code == 400:
             raise ValidationError(response.json()["detail"])
         response.raise_for_status()
-        return response.json()
+        return response
+
+    def _get(self, path: str) -> Any:
+        """GET a path and return its JSON."""
+        return self._request("GET", path).json()
 
     def list_workstations(self) -> list[Workstation]:
         return self._get("/workstations")
 
+    def create_workstation(self, name: str) -> int:
+        response = self._request("POST", "/workstations", {"name": name})
+        return response.json()["workstation_id"]
+
+    def update_workstation(self, workstation_id: int, name: str) -> None:
+        self._request("PUT", f"/workstations/{workstation_id}", {"name": name})
+
     def list_operators(self) -> list[Operator]:
         return self._get("/operators")
+
+    def create_operator(self, first_name: str, last_name: str) -> int:
+        body = {"first_name": first_name, "last_name": last_name}
+        return self._request("POST", "/operators", body).json()["operator_id"]
+
+    def update_operator(
+        self, operator_id: int, first_name: str, last_name: str
+    ) -> None:
+        body = {"first_name": first_name, "last_name": last_name}
+        self._request("PUT", f"/operators/{operator_id}", body)
 
     def list_parts(self) -> list[Part]:
         return self._get("/parts")
@@ -58,8 +81,32 @@ class HttpClient:
     def list_opc_steps(self, part_id: int) -> list[OpcStep]:
         return self._get(f"/parts/{part_id}/opc-steps")
 
+    def create_order(
+        self, part_id: int, quantity: int, ordered_at: str | None = None
+    ) -> int:
+        body = {"part_id": part_id, "quantity": quantity, "ordered_at": ordered_at}
+        return self._request("POST", "/orders", body).json()["order_id"]
+
     def list_active_steps(self, workstation_id: int) -> list[ActiveStep]:
         return self._get(f"/workstations/{workstation_id}/active-steps")
+
+    def complete_step(
+        self,
+        order_step_id: int,
+        input_qty: int,
+        output_qty: int,
+        started_at: str,
+        finished_at: str,
+        operator_id: int | None,
+    ) -> None:
+        body = {
+            "input_qty": input_qty,
+            "output_qty": output_qty,
+            "started_at": started_at,
+            "finished_at": finished_at,
+            "operator_id": operator_id,
+        }
+        self._request("POST", f"/order-steps/{order_step_id}/complete", body)
 
     def get_completed_orders(self) -> list[CompletedOrder]:
         return self._get("/reports/completed-orders")

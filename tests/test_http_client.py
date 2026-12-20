@@ -1,9 +1,10 @@
-"""Tests of HttpClient (the read-only methods): it mirrors LocalClient over HTTP.
+"""Tests of HttpClient (every method without a PDF): it mirrors LocalClient over HTTP.
 
-Covers the method signatures, that every answer equals LocalClient's answer on the
-same database, that HTTP 400 becomes ValidationError and that any other error
-status is not hidden. The API runs in memory through FastAPI's TestClient, which is
-itself an httpx2 client, so no server and no network are needed.
+Covers the method signatures, that every read equals LocalClient's answer on the
+same database, that writes reach the database through the API, that HTTP 400
+becomes ValidationError and that any other error status is not hidden. The API
+runs in memory through FastAPI's TestClient, which is itself an httpx2 client, so
+no server and no network are needed.
 """
 
 import inspect
@@ -14,6 +15,11 @@ from fastapi.testclient import TestClient
 
 from production_tracker import api, client, http_client, seed
 from production_tracker.http_client import HttpClient
+
+ORDERED_AT = "2026-11-07 08:00:00"
+# The first step runs from 09:00 to 10:00, after the order time above.
+STEP_START = "2026-11-07 09:00:00"
+STEP_END = "2026-11-07 10:00:00"
 
 
 class _SharedConnection:
@@ -65,6 +71,8 @@ def test_validation_error_is_the_error_the_local_client_raises():
     assert http_client.ValidationError is client.ValidationError
 
 
+# ---------------------------------------------------------------- reads
+
 # Each read asks the client itself for the ids it needs, so one callable serves both.
 READS = {
     "list_workstations": lambda api: api.list_workstations(),
@@ -111,3 +119,121 @@ def test_other_error_status_is_not_hidden():
 
     with pytest.raises(httpx2.HTTPStatusError):
         HttpClient(http).list_parts()
+
+
+# ---------------------------------------------------------------- writes
+
+
+def _station_names(local):
+    return {w["workstation_id"]: w["name"] for w in local.list_workstations()}
+
+
+def _job_of(local, order_id):
+    """The one active job of an order, found through the stations like the UI does."""
+    for station in local.list_workstations():
+        for row in local.list_active_steps(station["workstation_id"]):
+            if row["order_id"] == order_id:
+                return row
+    raise AssertionError(f"order {order_id} has no active job")
+
+
+def test_workstation_is_created_and_renamed_through_the_api(seeded, tmp_path):
+    http, local = _clients(seeded, tmp_path)
+
+    station_id = http.create_workstation("لیزر")
+    assert _station_names(local)[station_id] == "لیزر"
+
+    http.update_workstation(station_id, "لیزر برش")
+    assert _station_names(local)[station_id] == "لیزر برش"
+
+
+def test_duplicate_workstation_is_a_validation_error(seeded, tmp_path):
+    http, local = _clients(seeded, tmp_path)
+    before = local.list_workstations()
+
+    with pytest.raises(client.ValidationError, match="قبلاً ثبت شده"):
+        http.create_workstation("برش")
+
+    assert local.list_workstations() == before
+
+
+def test_operator_is_created_and_renamed_through_the_api(seeded, tmp_path):
+    http, local = _clients(seeded, tmp_path)
+
+    operator_id = http.create_operator("یاسر", "کاظمی")
+    http.update_operator(operator_id, "یاسر", "نوری")
+
+    saved = next(
+        op for op in local.list_operators() if op["operator_id"] == operator_id
+    )
+    assert (saved["first_name"], saved["last_name"]) == ("یاسر", "نوری")
+
+
+def test_order_is_created_and_waits_at_its_first_station(seeded, tmp_path):
+    http, local = _clients(seeded, tmp_path)
+    part_id = local.list_parts()[0]["part_id"]
+
+    order_id = http.create_order(part_id, 5, ORDERED_AT)
+
+    job = _job_of(local, order_id)
+    assert (job["step_no"], job["quantity"]) == (1, 5)
+
+
+def test_order_without_a_time_uses_the_server_time(seeded, tmp_path):
+    http, local = _clients(seeded, tmp_path)
+
+    order_id = http.create_order(local.list_parts()[0]["part_id"], 5)
+
+    assert _job_of(local, order_id)["order_id"] == order_id
+
+
+def test_order_for_an_unknown_part_is_a_validation_error(seeded, tmp_path):
+    http, _local = _clients(seeded, tmp_path)
+
+    with pytest.raises(client.ValidationError):
+        http.create_order(999, 5)
+
+
+def test_quantity_of_the_wrong_type_is_refused_by_the_api_not_hidden(seeded, tmp_path):
+    http, local = _clients(seeded, tmp_path)
+    part_id = local.list_parts()[0]["part_id"]
+
+    with pytest.raises(httpx2.HTTPStatusError):
+        http.create_order(part_id, "5")
+
+
+def test_finishing_a_step_unlocks_the_next_one(seeded, tmp_path):
+    http, local = _clients(seeded, tmp_path)
+    order_id = http.create_order(local.list_parts()[0]["part_id"], 5, ORDERED_AT)
+    job = _job_of(local, order_id)
+    operator_id = local.list_operators()[0]["operator_id"]
+
+    http.complete_step(job["order_step_id"], 5, 4, STEP_START, STEP_END, operator_id)
+
+    next_job = _job_of(local, order_id)
+    assert (next_job["step_no"], next_job["expected_input_qty"]) == (2, 4)
+
+
+def test_wrong_input_quantity_is_a_validation_error_and_the_step_stays_active(
+    seeded, tmp_path
+):
+    http, local = _clients(seeded, tmp_path)
+    order_id = http.create_order(local.list_parts()[0]["part_id"], 5, ORDERED_AT)
+    job = _job_of(local, order_id)
+    operator_id = local.list_operators()[0]["operator_id"]
+
+    with pytest.raises(client.ValidationError):
+        http.complete_step(
+            job["order_step_id"], 4, 4, STEP_START, STEP_END, operator_id
+        )
+
+    assert _job_of(local, order_id)["order_step_id"] == job["order_step_id"]
+
+
+def test_missing_operator_is_a_validation_error(seeded, tmp_path):
+    http, local = _clients(seeded, tmp_path)
+    order_id = http.create_order(local.list_parts()[0]["part_id"], 5, ORDERED_AT)
+    job = _job_of(local, order_id)
+
+    with pytest.raises(client.ValidationError, match="اپراتور"):
+        http.complete_step(job["order_step_id"], 5, 5, STEP_START, STEP_END, None)
