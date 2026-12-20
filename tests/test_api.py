@@ -1,13 +1,17 @@
 """Tests of the HTTP API (api.create_app) through FastAPI's TestClient.
 
 Covers the status codes and the JSON of the base-definition endpoints (workstations,
-operators, parts), the production flow (orders, active jobs, finishing a step) and
-the reports, that a ValidationError from services reaches the client as HTTP 400
-with its Persian message, and that a wrongly typed number is refused with 422 before
-services sees it. The API gets a `connect` function, so these tests hand it the
-seeded in-memory connection (an in-memory database exists only inside the
-connection that created it).
+operators, parts), the production flow (orders, active jobs, finishing a step), the
+reports and the drawings (uploading a part's PDF, downloading a drawing), that a
+ValidationError from services reaches the client as HTTP 400 with its Persian
+message, and that a wrongly typed number or plan is refused with 422 before services
+sees it. The API gets a `connect` function, so these tests hand it the seeded
+in-memory connection (an in-memory database exists only inside the connection that
+created it). Tests that touch drawings use tmp_path as the drawings folder.
 """
+
+import json
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -19,6 +23,9 @@ STEP_TIMES = {
     "started_at": "2026-11-07 09:00:00",
     "finished_at": "2026-11-07 10:00:00",
 }
+PDF_BYTES = b"%PDF-1.4 test"
+# Only the tests of the drawings endpoints use the folder, and they pass tmp_path.
+UNUSED_DRAWINGS_DIR = Path("drawings-not-used-by-this-test")
 
 
 class _SharedConnection:
@@ -40,9 +47,9 @@ class _SharedConnection:
         pass
 
 
-def _client(conn):
+def _client(conn, drawings_dir=UNUSED_DRAWINGS_DIR):
     shared = _SharedConnection(conn)
-    return TestClient(api.create_app(lambda: shared))
+    return TestClient(api.create_app(lambda: shared, drawings_dir))
 
 
 def _station_id(conn, name):
@@ -79,6 +86,30 @@ def _complete_body(conn, job, **changes):
         **STEP_TIMES,
     }
     return {**body, **changes}
+
+
+def _plan_json(conn):
+    """A one-step plan (cutting) as the JSON text of the multipart form field."""
+    step = {
+        "step_no": 1,
+        "workstation_id": _station_id(conn, "برش"),
+        "parent_step_no": None,
+        "description": "برش ورق",
+    }
+    return json.dumps([step], ensure_ascii=False)
+
+
+def _new_part_form(conn, **changes):
+    return {
+        "code": "P-003",
+        "name": "دسته‌ی نورد",
+        "steps": _plan_json(conn),
+        **changes,
+    }
+
+
+def _pdf_file(name="roller.pdf", content=PDF_BYTES):
+    return {"pdf": (name, content, "application/pdf")}
 
 
 # ---------------------------------------------------------------- workstations
@@ -378,6 +409,177 @@ def test_trace_of_an_unknown_order_is_a_400(seeded):
 
     assert response.status_code == 400
     assert "وجود ندارد" in response.json()["detail"]
+
+
+# ---------------------------------------------------------------- drawings: upload
+
+
+def test_part_is_created_with_its_plan_and_the_pdf_is_copied(seeded, tmp_path):
+    response = _client(seeded, tmp_path).post(
+        "/parts", data=_new_part_form(seeded), files=_pdf_file()
+    )
+
+    assert response.status_code == 201
+    part_id = response.json()["part_id"]
+    saved = next(p for p in services.list_parts(seeded) if p["part_id"] == part_id)
+    assert (saved["code"], saved["drawing_pdf_path"]) == ("P-003", "roller.pdf")
+    assert (tmp_path / "roller.pdf").read_bytes() == PDF_BYTES
+    assert len(services.list_opc_steps(seeded, part_id)) == 1
+
+
+def test_a_path_in_the_uploaded_file_name_is_reduced_to_the_name(seeded, tmp_path):
+    response = _client(seeded, tmp_path).post(
+        "/parts", data=_new_part_form(seeded), files=_pdf_file("some/folder/roller.pdf")
+    )
+
+    assert response.status_code == 201
+    assert [path.name for path in tmp_path.iterdir()] == ["roller.pdf"]
+
+
+def test_plan_that_is_not_json_is_refused_with_422(seeded, tmp_path):
+    parts_before = services.list_parts(seeded)
+
+    response = _client(seeded, tmp_path).post(
+        "/parts", data=_new_part_form(seeded, steps="not json"), files=_pdf_file()
+    )
+
+    assert response.status_code == 422
+    assert services.list_parts(seeded) == parts_before
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_plan_step_number_as_text_is_refused_with_422(seeded, tmp_path):
+    steps = json.dumps(
+        [
+            {
+                "step_no": "1",
+                "workstation_id": _station_id(seeded, "برش"),
+                "parent_step_no": None,
+                "description": "برش ورق",
+            }
+        ]
+    )
+
+    response = _client(seeded, tmp_path).post(
+        "/parts", data=_new_part_form(seeded, steps=steps), files=_pdf_file()
+    )
+
+    assert response.status_code == 422
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_file_that_is_not_a_pdf_is_a_400_and_nothing_is_saved(seeded, tmp_path):
+    parts_before = services.list_parts(seeded)
+
+    response = _client(seeded, tmp_path).post(
+        "/parts", data=_new_part_form(seeded), files=_pdf_file("roller.txt")
+    )
+
+    assert response.status_code == 400
+    assert services.list_parts(seeded) == parts_before
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_drawing_name_already_in_the_folder_is_a_400_and_is_not_overwritten(
+    seeded, tmp_path
+):
+    (tmp_path / "roller.pdf").write_bytes(b"old")
+    parts_before = services.list_parts(seeded)
+
+    response = _client(seeded, tmp_path).post(
+        "/parts", data=_new_part_form(seeded), files=_pdf_file()
+    )
+
+    assert response.status_code == 400
+    assert services.list_parts(seeded) == parts_before
+    assert (tmp_path / "roller.pdf").read_bytes() == b"old"
+
+
+def test_part_is_edited_without_a_new_file_and_keeps_its_drawing(seeded, tmp_path):
+    part_id = _part_id(seeded, "P-001")
+
+    response = _client(seeded, tmp_path).put(
+        f"/parts/{part_id}", data={"code": "P-001", "name": "نام تازه"}
+    )
+
+    assert response.status_code == 204
+    saved = next(p for p in services.list_parts(seeded) if p["part_id"] == part_id)
+    assert (saved["name"], saved["drawing_pdf_path"]) == (
+        "نام تازه",
+        "body_polisher.pdf",
+    )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_part_drawing_is_replaced_by_a_new_file(seeded, tmp_path):
+    part_id = _part_id(seeded, "P-001")
+
+    response = _client(seeded, tmp_path).put(
+        f"/parts/{part_id}",
+        data={"code": "P-001", "name": "بدنه"},
+        files=_pdf_file("replacement.pdf"),
+    )
+
+    assert response.status_code == 204
+    saved = next(p for p in services.list_parts(seeded) if p["part_id"] == part_id)
+    assert saved["drawing_pdf_path"] == "replacement.pdf"
+    assert (tmp_path / "replacement.pdf").read_bytes() == PDF_BYTES
+
+
+def test_editing_an_unknown_part_is_a_400(seeded, tmp_path):
+    response = _client(seeded, tmp_path).put(
+        "/parts/999", data={"code": "P-999", "name": "نام"}
+    )
+
+    assert response.status_code == 400
+
+
+# ---------------------------------------------------------------- drawings: download
+
+
+def test_saved_drawing_of_a_part_is_downloaded(seeded, tmp_path):
+    (tmp_path / "body_polisher.pdf").write_bytes(PDF_BYTES)
+    part_id = _part_id(seeded, "P-001")
+
+    response = _client(seeded, tmp_path).get(f"/parts/{part_id}/drawing")
+
+    assert response.status_code == 200
+    assert response.content == PDF_BYTES
+    assert response.headers["content-type"] == "application/pdf"
+
+
+def test_missing_drawing_file_of_a_part_is_a_400(seeded, tmp_path):
+    part_id = _part_id(seeded, "P-001")
+
+    response = _client(seeded, tmp_path).get(f"/parts/{part_id}/drawing")
+
+    assert response.status_code == 400
+    assert "پیدا نشد" in response.json()["detail"]
+
+
+def test_drawing_of_an_unknown_part_is_a_400(seeded, tmp_path):
+    response = _client(seeded, tmp_path).get("/parts/999/drawing")
+
+    assert response.status_code == 400
+
+
+def test_drawing_of_a_job_is_downloaded(seeded, tmp_path):
+    (tmp_path / "body_polisher.pdf").write_bytes(PDF_BYTES)
+    order_id = services.create_order(seeded, _part_id(seeded, "P-001"), 5, ORDERED_AT)
+    job = _first_job(seeded, order_id)
+
+    response = _client(seeded, tmp_path).get(
+        f"/order-steps/{job['order_step_id']}/drawing"
+    )
+
+    assert response.status_code == 200
+    assert response.content == PDF_BYTES
+
+
+def test_drawing_of_an_unknown_job_is_a_400(seeded, tmp_path):
+    response = _client(seeded, tmp_path).get("/order-steps/999/drawing")
+
+    assert response.status_code == 400
 
 
 # ---------------------------------------------------------------- errors

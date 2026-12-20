@@ -1,27 +1,34 @@
 """HTTP API: a thin layer over services, for network clients (v2.0.0).
 
 How it works:
-- create_app(connect) takes a function that opens a database connection. Each
-  request gets its own connection and it is closed when the request ends, so two
-  requests never share a transaction. The API does not know which database is
-  behind `connect`.
+- create_app(connect, drawings_dir) takes a function that opens a database
+  connection and the folder of the drawings. Each request gets its own connection
+  and it is closed when the request ends, so two requests never share a
+  transaction. The API does not know which database is behind `connect`.
 - An endpoint only calls a services function and returns its result. It holds no
   business rule and no SQL.
 - A ValidationError becomes HTTP 400 with {"detail": <Persian message>}, so every
   client is rejected the same way as the UI is.
 - Quantities and ids in request bodies are StrictInt: pydantic must not turn "5"
   into 5, or the exact-type checks of services would never see the bad value.
-- Drawings (part creation and editing with a PDF, opening a drawing) are not here
-  yet: they need the upload design that comes with HttpClient.
+- Drawings: the PDF lives on the server, in drawings_dir. An uploaded PDF is written
+  under its ORIGINAL file name into a temporary folder and its path is given to
+  services, which copies it into drawings_dir and checks it. The temporary folder is
+  removed afterwards. A download sends the stored file.
 """
 
+import shutil
 import sqlite3
+import tempfile
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path, PureWindowsPath
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Request
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel, StrictInt
+from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, StrictInt, TypeAdapter
+from pydantic import ValidationError as PydanticValidationError
 
 from production_tracker import services
 
@@ -50,7 +57,50 @@ class CompleteStepIn(BaseModel):
     operator_id: StrictInt | None = None
 
 
-def create_app(connect: Callable[[], sqlite3.Connection]) -> FastAPI:
+class PlanStepIn(BaseModel):
+    """One step of a new part's plan, in the shape create_part_with_plan takes."""
+
+    step_no: StrictInt
+    workstation_id: StrictInt
+    parent_step_no: StrictInt | None = None
+    description: str
+
+
+_PLAN_ADAPTER = TypeAdapter(list[PlanStepIn])
+
+
+def _parse_plan(text: str) -> list[dict]:
+    """Read the plan sent as JSON text in a form field; 422 if its shape is wrong."""
+    try:
+        steps = _PLAN_ADAPTER.validate_json(text)
+    except PydanticValidationError:
+        raise HTTPException(
+            status_code=422, detail="قالب مرحله‌های روند معتبر نیست."
+        ) from None
+    return [step.model_dump() for step in steps]
+
+
+@contextmanager
+def _saved_upload(upload: UploadFile) -> Iterator[Path]:
+    """Write an uploaded file under its original name in a temporary folder.
+
+    services builds the stored name from the file name of its source, so the name
+    the client picked must survive. Only the last part of the name is used: a client
+    may send a whole path, and it must never reach outside the temporary folder.
+    """
+    name = PureWindowsPath(upload.filename or "").name
+    if name in ("", ".", ".."):
+        raise HTTPException(status_code=422, detail="نام فایل نقشه معتبر نیست.")
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / name
+        with path.open("wb") as target:
+            shutil.copyfileobj(upload.file, target)
+        yield path
+
+
+def create_app(
+    connect: Callable[[], sqlite3.Connection], drawings_dir: Path
+) -> FastAPI:
     """Build the API; `connect` opens a new connection for every request."""
     app = FastAPI(title="Production Tracker")
 
@@ -72,7 +122,7 @@ def create_app(connect: Callable[[], sqlite3.Connection]) -> FastAPI:
         return JSONResponse(status_code=400, content={"detail": str(error)})
 
     # Plain `def`, not `async def`: FastAPI runs them in a worker thread, so the
-    # blocking database calls do not freeze the event loop.
+    # blocking database and file calls do not freeze the event loop.
 
     # ------------------------------------------------------------ base definitions
 
@@ -153,5 +203,46 @@ def create_app(connect: Callable[[], sqlite3.Connection]) -> FastAPI:
     @app.get("/orders/{order_id}/trace")
     def order_trace(order_id: int, conn: Conn) -> list[services.TraceStep]:
         return services.get_order_trace(conn, order_id)
+
+    # ------------------------------------------------------------ drawings
+
+    @app.post("/parts", status_code=201)
+    def create_part(
+        code: Annotated[str, Form()],
+        name: Annotated[str, Form()],
+        steps: Annotated[str, Form()],
+        pdf: UploadFile,
+        conn: Conn,
+    ) -> dict[str, int]:
+        plan = _parse_plan(steps)
+        with _saved_upload(pdf) as source:
+            part_id = services.create_part_with_plan(
+                conn, drawings_dir, code, name, str(source), plan
+            )
+        return {"part_id": part_id}
+
+    @app.put("/parts/{part_id}", status_code=204)
+    def update_part(
+        part_id: int,
+        code: Annotated[str, Form()],
+        name: Annotated[str, Form()],
+        conn: Conn,
+        pdf: UploadFile | None = None,
+    ) -> None:
+        if pdf is None:
+            services.update_part(conn, drawings_dir, part_id, code, name)
+            return
+        with _saved_upload(pdf) as source:
+            services.update_part(conn, drawings_dir, part_id, code, name, str(source))
+
+    @app.get("/parts/{part_id}/drawing")
+    def part_drawing(part_id: int, conn: Conn) -> FileResponse:
+        path = services.get_part_drawing_path(conn, drawings_dir, part_id)
+        return FileResponse(path, media_type="application/pdf", filename=path.name)
+
+    @app.get("/order-steps/{order_step_id}/drawing")
+    def order_step_drawing(order_step_id: int, conn: Conn) -> FileResponse:
+        path = services.get_drawing_path(conn, drawings_dir, order_step_id)
+        return FileResponse(path, media_type="application/pdf", filename=path.name)
 
     return app
