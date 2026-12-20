@@ -335,13 +335,13 @@ source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
     { name = "flet" },
+    { name = "httpx2" },
     { name = "persian-datepicker" },
     { name = "python-multipart" },
 ]
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx2" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -350,13 +350,13 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.168.3" },
     { name = "flet", specifier = ">=1.1.2" },
+    { name = "httpx2", specifier = ">=2.18.1" },
     { name = "persian-datepicker", specifier = ">=2.0.0" },
     { name = "python-multipart", specifier = ">=0.0.37" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx2", specifier = ">=2.18.1" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.4" },
 ]
