@@ -1,6 +1,6 @@
 # Test guide
 
-All tests run with `pytest` against a **real SQLite database in memory** (`:memory:`), built from the real `schema.sql`. Nothing is faked except in the rollback tests, one locked-file test, one test that changes the current folder and one API test that makes a service fail (see [Fakes](#fakes)).
+All tests run with `pytest` against a **real SQLite database in memory** (`:memory:`), built from the real `schema.sql`. Nothing is faked except in the rollback tests, one locked-file test, one test that changes the current folder, one API test that makes a service fail and one `HttpClient` test that answers with a fixed server error (see [Fakes](#fakes)).
 
 ```bash
 uv run pytest                               # run everything
@@ -32,6 +32,7 @@ The suite is not a classic test pyramid. Business rules and SQL are tightly coup
 | **`services` output boundary** | No `sqlite3.Row` reaches the UI: every list and report service returns plain dicts with the declared keys | `test_services_boundary.py` |
 | **Client** | `LocalClient` mirrors the `services` functions: same names and parameters (without `conn` and `drawings_dir`), results and errors pass through | `test_client.py` |
 | **API** | `create_app` through FastAPI's `TestClient` on the seeded in-memory database: status codes, JSON and the mapping of `ValidationError` to HTTP 400 | `test_api.py` |
+| **HTTP client** | `HttpClient` mirrors `LocalClient` over HTTP: same method names and parameters, every read equals the `LocalClient` answer on the same database, writes reach the database through the API, HTTP 400 becomes `ValidationError`, drawings are downloaded and uploaded under their original file names | `test_http_client.py` |
 | **Config** | Which settings file is read and how its paths resolve, with plain values and no real settings file | `test_config.py` |
 | **Seed** | Sample data and sample orders built through `services` | `test_seed.py` |
 | **Tree layout and rendering** | The pure layout function, and `build_tree_view` building a Flet control from real trace rows | `test_tree_layout.py`, `test_tree_view.py` |
@@ -49,6 +50,7 @@ Rollback tests prove that the real transaction leaves no half-written data and n
 - The locked-file test in `test_orphan_drawings.py` makes `Path.unlink` fail for one file, to simulate a PDF that Windows keeps open.
 - One test in `test_config.py` uses `monkeypatch.chdir` to move into a temporary folder, to prove that a relative path in the environment variable starts at the current folder.
 - One test in `test_api.py` replaces `services.list_workstations` with a function that raises `ValidationError`, to prove the error handler turns it into HTTP 400 (no read endpoint can fail by itself yet).
+- One test in `test_http_client.py` gives `HttpClient` an `httpx2.MockTransport` that always answers HTTP 500, to prove that an error status other than 400 is raised and not turned into `ValidationError`. Every other `HttpClient` test talks to the real API through `TestClient`.
 
 Single-write functions (`create_workstation`, `update_workstation`, `update_operator`) have no rollback test: with one `INSERT` or `UPDATE` nothing can be left half-written. Functions that write several rows or copy a file (`create_order`, `complete_step`, `create_part_with_plan`, `update_part`) do have one.
 
@@ -68,6 +70,8 @@ Small helpers such as `_part_id`, `_new_order`, `_order_step_id`, `_station_id` 
 
 Tests that copy, create or delete files use pytest's `tmp_path`, so the real `drawings/` folder is never changed. The only test that reads it is `test_sample_drawing_files_exist`, which finds the sample drawings from its own file, not from `config.toml`.
 
+The API and `HttpClient` tests need one more piece: an in-memory database exists only inside the connection that created it, so they hand the API a `connect` function that returns the seeded connection with `close()` ignored (`_SharedConnection`, repeated in both files). In `test_http_client.py` the server's drawings folder is `tmp_path/"drawings"` and the PDFs a user "picks" are made in `tmp_path/"incoming"`; keeping them apart is what makes `services` copy the file instead of using it where it is.
+
 ## Conventions
 
 - Each `services` concept has its own test file. A new test goes into the existing file of its concept, not into a new one.
@@ -80,3 +84,4 @@ Tests that copy, create or delete files use pytest's `tmp_path`, so the real `dr
 - Tests of an edit function also check what stayed the same: after a rejected edit the old values are still there, and saving a record with its own values is not a duplicate.
 - Tests that finish several steps use times that follow the plan: step N runs from `(8 + N):00` to `(9 + N):00`, so no step starts before its parent has finished.
 - A new `services` list or report function needs a `TypedDict` and a case in `test_services_boundary.py`.
+- A new `LocalClient` method needs a method with the same name and parameters on `HttpClient`, and a case in `test_http_client.py` that checks it against the API. `test_http_client.py` fails if one side has a method the other lacks (only `close`, which removes downloaded files, exists on `HttpClient` alone).
