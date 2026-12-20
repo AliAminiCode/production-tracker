@@ -30,6 +30,7 @@ from production_tracker.services.orders import (
     create_order,
     list_active_steps,
 )
+from production_tracker.services.passwords import hash_password, verify_password
 from production_tracker.services.reports import (
     get_completed_orders,
     get_in_progress_steps,
@@ -72,6 +73,7 @@ __all__ = [
     "get_multi_ordered_parts",
     "get_order_trace",
     "get_part_drawing_path",
+    "hash_password",
     "list_active_steps",
     "list_opc_steps",
     "list_operators",
@@ -82,4 +84,5 @@ __all__ = [
     "update_operator",
     "update_part",
     "update_workstation",
+    "verify_password",
 ]
