@@ -5,6 +5,7 @@ keep writing `services.create_order`, `services.ValidationError` and so on. Priv
 helpers (a leading underscore) stay in their own module and are not re-exported.
 """
 
+from production_tracker.services.accounts import create_admin
 from production_tracker.services.auth import authenticate
 from production_tracker.services.catalog import (
     create_operator,
@@ -68,6 +69,7 @@ __all__ = [
     "Workstation",
     "authenticate",
     "complete_step",
+    "create_admin",
     "create_operator",
     "create_order",
     "create_part_with_plan",

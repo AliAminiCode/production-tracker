@@ -110,8 +110,43 @@ def list_operators(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     # Explicit columns: the password hash must never leave the db layer
     return conn.execute(
         "SELECT user_id, first_name, last_name FROM users "
-        "ORDER BY last_name, first_name"
+        "WHERE role = 'operator' ORDER BY last_name, first_name"
     ).fetchall()
+
+
+def list_user_names(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Return the id and names of every user, whatever the role."""
+    return conn.execute(
+        "SELECT user_id, first_name, last_name FROM users ORDER BY user_id"
+    ).fetchall()
+
+
+def has_admin(conn: sqlite3.Connection) -> bool:
+    """True if an admin already exists."""
+    row = conn.execute("SELECT 1 FROM users WHERE role = 'admin'").fetchone()
+    return row is not None
+
+
+def username_exists(conn: sqlite3.Connection, username: str) -> bool:
+    """True if any user, active or not, has this username."""
+    row = conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone()
+    return row is not None
+
+
+def insert_admin(
+    conn: sqlite3.Connection,
+    first_name: str,
+    last_name: str,
+    username: str,
+    password_hash: str,
+) -> int:
+    """Insert the admin user and return its new id."""
+    cursor = conn.execute(
+        "INSERT INTO users (first_name, last_name, username, password_hash, role) "
+        "VALUES (?, ?, ?, ?, 'admin')",
+        (first_name, last_name, username, password_hash),
+    )
+    return cursor.lastrowid
 
 
 def get_user_for_login(conn: sqlite3.Connection, username: str) -> sqlite3.Row | None:

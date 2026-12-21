@@ -70,7 +70,7 @@ def create_operator(conn: sqlite3.Connection, first_name: str, last_name: str) -
     key = (_normalize_name(clean_first), _normalize_name(clean_last))
     existing = {
         (_normalize_name(op["first_name"]), _normalize_name(op["last_name"]))
-        for op in db.list_operators(conn)
+        for op in db.list_user_names(conn)
     }
     if key in existing:
         raise ValidationError("اپراتوری با این نام و نام خانوادگی قبلاً ثبت شده است.")
@@ -96,7 +96,7 @@ def update_operator(
     if any(
         op["user_id"] != operator_id
         and (_normalize_name(op["first_name"]), _normalize_name(op["last_name"])) == key
-        for op in operators
+        for op in db.list_user_names(conn)
     ):
         raise ValidationError("اپراتوری با این نام و نام خانوادگی قبلاً ثبت شده است.")
     with conn:

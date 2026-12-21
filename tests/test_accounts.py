@@ -96,3 +96,62 @@ def test_empty_or_non_text_password_is_rejected(seeded, password):
 
     with pytest.raises(services.ValidationError):
         services.authenticate(seeded, "reza", password)
+
+
+# ---------------------------------------------------------------- create_admin
+
+
+def _create_admin(conn, **changes):
+    values = {
+        "first_name": "علی",
+        "last_name": "مدیر",
+        "username": "admin",
+        "password": PASSWORD,
+    }
+    return services.create_admin(conn, **{**values, **changes})
+
+
+def test_created_admin_can_log_in(seeded):
+    admin_id = _create_admin(seeded)
+
+    user = services.authenticate(seeded, "admin", PASSWORD)
+
+    assert (user["user_id"], user["role"]) == (admin_id, "admin")
+
+
+def test_admin_is_not_listed_as_an_operator(seeded):
+    admin_id = _create_admin(seeded)
+
+    assert admin_id not in [op["user_id"] for op in services.list_operators(seeded)]
+
+
+def test_second_admin_is_rejected(seeded):
+    _create_admin(seeded)
+
+    with pytest.raises(services.ValidationError, match="قبلاً ساخته شده"):
+        _create_admin(seeded, username="other", last_name="دیگر")
+
+
+@pytest.mark.parametrize("field", ["first_name", "last_name", "username", "password"])
+def test_admin_with_an_empty_field_is_rejected(seeded, field):
+    with pytest.raises(services.ValidationError):
+        _create_admin(seeded, **{field: ""})
+
+
+def test_admin_with_an_operators_name_is_rejected(seeded):
+    with pytest.raises(services.ValidationError, match="نام خانوادگی"):
+        _create_admin(seeded, first_name="رضا", last_name="احمدی")
+
+
+def test_admin_with_a_taken_username_is_rejected(seeded):
+    _add_login(seeded, username="admin")
+
+    with pytest.raises(services.ValidationError, match="نام کاربری"):
+        _create_admin(seeded)
+
+
+def test_operator_cannot_take_the_admins_name(seeded):
+    _create_admin(seeded)
+
+    with pytest.raises(services.ValidationError):
+        services.create_operator(seeded, "علی", "مدیر")
