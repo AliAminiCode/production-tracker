@@ -74,6 +74,14 @@ uv run python -m production_tracker.seed
 uv run production-tracker
 ```
 
+### API محلی
+
+```bash
+uv run production-tracker-api
+```
+
+مستندات تعاملی (Swagger) در `http://127.0.0.1:8000/docs` است. API هنوز ورود ندارد، پس سرور فقط روی همین کامپیوتر گوش می‌دهد. درخواست‌ها روی همان دیتابیس برنامه می‌نویسند.
+
 ### پوشه‌ی نقشه‌ها
 
 پوشه‌ی `drawings/` تخت (flat) است: دیتابیس فقط نام فایل را ذخیره می‌کند، نه مسیر. PDFی که در برنامه انتخاب می‌کنید با همان نام خودش به `drawings/` کپی می‌شود (فایل انتخاب‌شده از یک زیرپوشه هم به سطح اول کپی می‌شود) و فایلی که از قبل با همان نام آنجا باشد هرگز بازنویسی نمی‌شود. PDFهای اضافه‌شده در git نیستند (فقط دو نقشه‌ی نمونه هستند).
@@ -99,7 +107,7 @@ flowchart LR
 
 ### مدل داده
 
-شش جدول. `opc_steps` روند ثابت یک قطعه است و `order_steps` اجرای آن روند برای یک سفارش.
+هفت جدول. `users` کاربران و `sessions` نشست‌های ورود را نگه می‌دارد. `opc_steps` روند ثابت یک قطعه است و `order_steps` اجرای آن روند برای یک سفارش.
 
 ```mermaid
 erDiagram
@@ -109,7 +117,8 @@ erDiagram
     parts ||--o{ production_orders : "ordered as"
     production_orders ||--o{ order_steps : "creates"
     opc_steps ||--o{ order_steps : "instance of"
-    operators ||--o{ order_steps : "performs"
+    users ||--o{ order_steps : "performs"
+    users ||--o{ sessions : "logs in"
 
     production_orders {
         int order_id PK

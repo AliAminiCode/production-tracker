@@ -1,6 +1,6 @@
 # Test guide
 
-All tests run with `pytest` against a **real SQLite database in memory** (`:memory:`), built from the real `schema.sql`. Nothing is faked except in the rollback tests, one locked-file test, one test that changes the current folder, one API test that makes a service fail and one `HttpClient` test that answers with a fixed server error (see [Fakes](#fakes)).
+All tests run with `pytest` against a **real SQLite database in memory** (`:memory:`), built from the real `schema.sql`. Nothing is faked except in the rollback tests, one locked-file test, one test that changes the current folder, one API test that makes a service fail, one `HttpClient` test that answers with a fixed server error and the server runner test (see [Fakes](#fakes)).
 
 ```bash
 uv run pytest                               # run everything
@@ -24,15 +24,17 @@ The suite is not a classic test pyramid. Business rules and SQL are tightly coup
 
 | Layer | What it checks | Files |
 |---|---|---|
-| **Schema** | Database constraints directly with SQL, without `services`: foreign keys, `UNIQUE`, `CHECK`, `RESTRICT`, `CASCADE` and their boundaries | `test_schema.py` |
+| **Schema** | Database constraints directly with SQL, without `services`: foreign keys, `UNIQUE`, `CHECK`, `RESTRICT`, `CASCADE` and their boundaries, including the rules of `users` and `sessions` | `test_schema.py` |
 | **`db` functions** | Insert and read helpers alone | `test_db_insert.py`, `test_db_read.py` |
 | **`services` on a real DB** (largest layer) | Rules, transactions and reports, through `db` and SQLite together | `test_create_order.py`, `test_complete_step.py`, `test_list_active_steps.py`, `test_expected_input_qty.py`, `test_get_drawing_path.py`, `test_multi_ordered_parts.py`, `test_completed_orders.py`, `test_order_trace.py` |
+| **Login** | Password hashing with `scrypt`, checking a username and password, and session tokens (only the hash is stored, expiry, revoked sessions, inactive users) | `test_passwords.py`, `test_auth.py`, `test_sessions.py` |
 | **Definition data** (create and edit) | Workstations, operators and parts (with their process plan), including duplicate and drawing-file rules | `test_workstations.py`, `test_operators.py`, `test_parts.py`, `test_opc_plan.py` |
 | **Drawings folder cleanup** | Finding and removing PDFs in `drawings/` that no part uses | `test_orphan_drawings.py` |
 | **`services` output boundary** | No `sqlite3.Row` reaches the UI: every list and report service returns plain dicts with the declared keys | `test_services_boundary.py` |
 | **Client** | `LocalClient` mirrors the `services` functions: same names and parameters (without `conn` and `drawings_dir`), results and errors pass through | `test_client.py` |
 | **API** | `create_app` through FastAPI's `TestClient` on the seeded in-memory database: status codes, JSON and the mapping of `ValidationError` to HTTP 400 | `test_api.py` |
 | **HTTP client** | `HttpClient` mirrors `LocalClient` over HTTP: same method names and parameters, every read equals the `LocalClient` answer on the same database, writes reach the database through the API, HTTP 400 becomes `ValidationError`, drawings are downloaded and uploaded under their original file names | `test_http_client.py` |
+| **Server runner** | The API server listens on `127.0.0.1` only, without starting a real server | `test_server.py` |
 | **Config** | Which settings file is read and how its paths resolve, with plain values and no real settings file | `test_config.py` |
 | **Seed** | Sample data and sample orders built through `services` | `test_seed.py` |
 | **Tree layout and rendering** | The pure layout function, and `build_tree_view` building a Flet control from real trace rows | `test_tree_layout.py`, `test_tree_view.py` |
@@ -51,6 +53,7 @@ Rollback tests prove that the real transaction leaves no half-written data and n
 - One test in `test_config.py` uses `monkeypatch.chdir` to move into a temporary folder, to prove that a relative path in the environment variable starts at the current folder.
 - One test in `test_api.py` replaces `services.list_workstations` with a function that raises `ValidationError`, to prove the error handler turns it into HTTP 400 (no read endpoint can fail by itself yet).
 - One test in `test_http_client.py` gives `HttpClient` an `httpx2.MockTransport` that always answers HTTP 500, to prove that an error status other than 400 is raised and not turned into `ValidationError`. Every other `HttpClient` test talks to the real API through `TestClient`.
+- `test_server.py` replaces `uvicorn.run` to record its arguments instead of starting a server, and `setup_logging` so the test does not write to the real log file.
 
 Single-write functions (`create_workstation`, `update_workstation`, `update_operator`) have no rollback test: with one `INSERT` or `UPDATE` nothing can be left half-written. Functions that write several rows or copy a file (`create_order`, `complete_step`, `create_part_with_plan`, `update_part`) do have one.
 

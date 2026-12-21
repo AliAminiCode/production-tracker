@@ -13,10 +13,11 @@ A desktop app for tracking the production of machine parts, from order to comple
 - **Production orders**: choosing a part and a quantity creates one job per plan step. Only the root step starts active, all others start locked.
 - **Operator form**: pick a workstation, see its active jobs, open the part's PDF drawing, and record output quantity, start time, end time and operator. The input quantity is not typed: it is the output of the parent step (the order quantity for the root step).
 - **Scrap tracking**: scrap of a step is `input - output`, stored implicitly and shown per step.
-- **Two reports**: completed orders (with the step-by-step trace, a visual step tree and delivered quantity) and frequently ordered parts.
+- **Three reports**: completed orders (with the step-by-step trace, a visual step tree and delivered quantity), frequently ordered parts and orders in progress.
 - **Definition data**: add and edit workstations, operators and parts. A new part is saved together with its process plan, built as an interactive draft tree, and its PDF drawing is copied into `drawings/`. Editing a part can replace its drawing with another PDF. Nothing can be deleted, and a saved plan cannot be edited.
 - **Drawings folder cleanup**: `drawings/` is managed by the app. At start, PDFs in it that no part uses are removed.
 - **Transactional logic**: finishing a step, unlocking its children and closing the order happen in one database transaction.
+- **HTTP API**: the same core served with FastAPI, with interactive Swagger docs.
 - **Small footprint**: standard-library `sqlite3` with no ORM, and `flet` for the UI.
 
 ## Screenshots
@@ -74,6 +75,14 @@ uv run python -m production_tracker.seed
 uv run production-tracker
 ```
 
+### Local API
+
+```bash
+uv run production-tracker-api
+```
+
+Interactive docs (Swagger) are at `http://127.0.0.1:8000/docs`. The API has no login yet, so the server listens on this machine only. Requests write to the same database as the app.
+
 ### The drawings folder
 
 `drawings/` is flat: the database stores only a file name, never a path. A PDF you pick in the app is copied into `drawings/` under its own name (a file picked from a subfolder is copied to the top level), and an existing file with the same name is never overwritten. Added PDFs are not tracked by git (only the two sample drawings are).
@@ -82,24 +91,28 @@ The folder is managed by the app: every time the app starts, PDFs directly insid
 
 ## Architecture
 
-The code has three layers, plus a client between the UI and the core. Only `db.py` contains SQL.
+The core has two layers, `services` and `db`. The desktop app reaches it through a client, and the HTTP API is a thin layer over the same `services`. Only `db.py` contains SQL.
 
 ```mermaid
 flowchart LR
     ui["ui/ (Flet pages)"] --> client["client.py<br/>LocalClient"]
-    client --> services["services.py<br/>rules and transactions"]
+    client --> services["services/<br/>rules and transactions"]
+    http["http_client.py<br/>HttpClient"] --> api["api.py<br/>FastAPI"]
+    api --> services
     services --> db["db.py<br/>all SQL"]
     db --> sqlite[("SQLite")]
 ```
 
 - **`ui/`** handles display and input only. It talks to a client object and never imports `services` or `db`.
-- **`client.py`** is the one door between the UI and the core. `LocalClient` calls `services` in the same process and holds the database connection and the drawings folder, so pages never see them. Each method has the name and parameters of its `services` function. A network client could replace it later without changing the pages.
-- **`services.py`** validates input, raises `ValidationError` with a Persian message, and owns the transactions (`with conn:`), including the drawing copy of `create_part_with_plan` and `update_part`. It also finds and removes unused drawing files. It returns plain `dict` rows declared as `TypedDict`s, so the UI never depends on `sqlite3.Row`.
+- **`client.py`** is the one door between the UI and the core. `LocalClient` calls `services` in the same process and holds the database connection and the drawings folder, so pages never see them. Each method has the name and parameters of its `services` function.
+- **`api.py`** exposes the core over HTTP. Each request gets its own database connection, and a `ValidationError` becomes HTTP 400. It holds no business rule and no SQL.
+- **`http_client.py`** has the methods of `LocalClient` over HTTP, so the pages can later switch to it. The desktop app does not use it yet.
+- **`services/`** validates input, raises `ValidationError` with a Persian message, and owns the transactions (`with conn:`), including the drawing copy of `create_part_with_plan` and `update_part`. It also finds and removes unused drawing files, and holds password hashing, the login check and sessions (not yet exposed by the API or the UI). It returns plain `dict` rows declared as `TypedDict`s, so callers never depend on `sqlite3.Row`.
 - **`db.py`** holds every query. Queries are parameterized and `PRAGMA foreign_keys = ON` is set on every connection.
 
 ### Data model
 
-Six tables. `opc_steps` is the fixed plan of a part; `order_steps` is the execution of that plan for one order.
+Seven tables. `opc_steps` is the fixed plan of a part; `order_steps` is the execution of that plan for one order. `users` holds the people and `sessions` their logins.
 
 ```mermaid
 erDiagram
@@ -109,7 +122,8 @@ erDiagram
     parts ||--o{ production_orders : "ordered as"
     production_orders ||--o{ order_steps : "creates"
     opc_steps ||--o{ order_steps : "instance of"
-    operators ||--o{ order_steps : "performs"
+    users ||--o{ order_steps : "performs"
+    users ||--o{ sessions : "logs in"
 
     production_orders {
         int order_id PK
@@ -153,15 +167,18 @@ production-tracker/
 │  ├─ __init__.py      # entry point, logging setup and drawings cleanup at start
 │  ├─ config.py        # reads config.toml and builds paths
 │  ├─ db.py            # connection and all SQL
-│  ├─ services.py      # business rules, transactions, drawings cleanup
+│  ├─ services/        # business rules, transactions, drawings, passwords, sessions
 │  ├─ client.py        # the one door between the UI and the core (LocalClient)
+│  ├─ api.py           # HTTP API (FastAPI), a thin layer over services
+│  ├─ server.py        # runs the API with uvicorn on 127.0.0.1
+│  ├─ http_client.py   # HttpClient: the LocalClient methods over HTTP
 │  ├─ schema.sql       # tables, constraints, indexes
 │  ├─ seed.py          # creates the database with sample data
 │  └─ ui/              # Flet pages
 │     ├─ app.py               # window shell and sidebar
 │     ├─ operator_page.py     # pick a job and record its result
 │     ├─ orders_page.py       # create a production order
-│     ├─ reports_page.py      # completed orders, trace, frequent parts
+│     ├─ reports_page.py      # completed orders, trace, frequent parts, in progress
 │     ├─ workstations_page.py # list, add and rename workstations
 │     ├─ operators_page.py    # list, add and edit operators
 │     ├─ parts_page.py        # list parts, add one with its plan, edit its details
@@ -179,7 +196,7 @@ production-tracker/
 
 ## Testing
 
-`pytest` runs against an in-memory database created from `schema.sql`. It covers the schema constraints, order creation, finishing a step (validation, unlocking children, filling `completed_at`, rollback on failure), both reports, the step trace, adding and editing workstations, operators and parts, the process plan rules, saving a part with its plan and drawing and replacing a drawing (including rollback), the cleanup of unused drawing files, the seed data, the client layer, the configuration paths, the tree layout and rendering, and the UI display helpers (digits, typed input, list search, Jalali time display, plan draft).
+`pytest` runs against an in-memory database created from `schema.sql`. It covers the schema constraints, order creation, finishing a step (validation, unlocking children, filling `completed_at`, rollback on failure), both reports, the in-progress orders, the step trace, password hashing, login and sessions, the HTTP API, its server runner and `HttpClient`, adding and editing workstations, operators and parts, the process plan rules, saving a part with its plan and drawing and replacing a drawing (including rollback), the cleanup of unused drawing files, the seed data, the client layer, the configuration paths, the tree layout and rendering, and the UI display helpers (digits, typed input, list search, Jalali time display, plan draft).
 
 ```bash
 uv run pytest
@@ -191,4 +208,4 @@ For the shape of the test suite, its fixtures and conventions, see the [test gui
 
 ## Not included yet
 
-Login and roles, deleting data, editing a saved process plan or an order, and Excel/PDF export.
+Login and role checks in the app and the API, deleting data, editing a saved process plan or an order, and Excel/PDF export.
