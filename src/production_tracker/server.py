@@ -1,0 +1,17 @@
+"""Runs the HTTP API with uvicorn, for this machine only."""
+
+import uvicorn
+
+from production_tracker import api, config, db, setup_logging
+
+# Localhost only: the API has no authentication yet
+HOST = "127.0.0.1"
+PORT = 8000
+
+
+def main() -> None:
+    """Start the API server; stop it with Ctrl+C."""
+    setup_logging()
+    app = api.create_app(lambda: db.connect(config.DB_PATH), config.DRAWINGS_DIR)
+    # log_config=None keeps uvicorn's messages in our own log handlers
+    uvicorn.run(app, host=HOST, port=PORT, log_config=None)
