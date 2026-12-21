@@ -38,6 +38,7 @@ from production_tracker.services.reports import (
     get_multi_ordered_parts,
     get_order_trace,
 )
+from production_tracker.services.sessions import create_session, get_session_user
 from production_tracker.services.shapes import (
     ActiveStep,
     AuthUser,
@@ -70,6 +71,7 @@ __all__ = [
     "create_operator",
     "create_order",
     "create_part_with_plan",
+    "create_session",
     "create_workstation",
     "get_completed_orders",
     "get_drawing_path",
@@ -77,6 +79,7 @@ __all__ = [
     "get_multi_ordered_parts",
     "get_order_trace",
     "get_part_drawing_path",
+    "get_session_user",
     "hash_password",
     "list_active_steps",
     "list_opc_steps",

@@ -29,6 +29,17 @@ CREATE TABLE users (
 -- At most one admin
 CREATE UNIQUE INDEX uq_users_one_admin ON users (role) WHERE role = 'admin';
 
+-- Logins. The database keeps only a hash of the token, never the token itself.
+-- A session is over when it expires or when revoked_at is set (rows are never deleted).
+CREATE TABLE sessions (
+    session_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL REFERENCES users (user_id) ON DELETE RESTRICT,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,  -- 'YYYY-MM-DD HH:MM:SS', local time
+    expires_at TEXT NOT NULL,
+    revoked_at TEXT            -- NULL = still valid until expires_at
+);
+
 CREATE TABLE opc_steps (
     step_id        INTEGER PRIMARY KEY AUTOINCREMENT,
     part_id        INTEGER NOT NULL REFERENCES parts (part_id) ON DELETE RESTRICT,

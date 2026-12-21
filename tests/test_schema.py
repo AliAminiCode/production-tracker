@@ -318,3 +318,30 @@ def test_is_active_flag_accepts_zero_and_one(conn, value):
 def test_is_active_flag_rejects_other_values(conn):
     with pytest.raises(sqlite3.IntegrityError):
         _insert_user(conn, is_active=2)
+
+
+# ---------------------------------------------------------------- sessions
+
+
+def _insert_session(conn, token_hash="h1", user_id=1):
+    conn.execute(
+        "INSERT INTO sessions (user_id, token_hash, created_at, expires_at) "
+        "VALUES (?, ?, ?, ?)",
+        (user_id, token_hash, START, END),
+    )
+
+
+def test_session_token_hash_must_be_unique(conn):
+    _insert_user(conn)
+    _insert_session(conn)
+
+    with pytest.raises(sqlite3.IntegrityError):
+        _insert_session(conn)
+
+
+def test_user_with_a_session_cannot_be_deleted(conn):
+    _insert_user(conn)
+    _insert_session(conn)
+
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("DELETE FROM users WHERE user_id = 1")

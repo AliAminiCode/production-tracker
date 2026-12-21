@@ -127,6 +127,37 @@ def get_user_for_login(conn: sqlite3.Connection, username: str) -> sqlite3.Row |
     ).fetchone()
 
 
+def insert_session(
+    conn: sqlite3.Connection,
+    user_id: int,
+    token_hash: str,
+    created_at: str,
+    expires_at: str,
+) -> int:
+    """Insert a login session and return its new id."""
+    cursor = conn.execute(
+        "INSERT INTO sessions (user_id, token_hash, created_at, expires_at) "
+        "VALUES (?, ?, ?, ?)",
+        (user_id, token_hash, created_at, expires_at),
+    )
+    return cursor.lastrowid
+
+
+def get_session_user(conn: sqlite3.Connection, token_hash: str) -> sqlite3.Row | None:
+    """Return the user of a session that is not revoked and whose user is active.
+
+    The expiry time is returned too, so services can compare it with the clock.
+    """
+    return conn.execute(
+        "SELECT users.user_id, users.first_name, users.last_name, users.role, "
+        "sessions.expires_at "
+        "FROM sessions JOIN users ON users.user_id = sessions.user_id "
+        "WHERE sessions.token_hash = ? AND sessions.revoked_at IS NULL "
+        "AND users.is_active = 1",
+        (token_hash,),
+    ).fetchone()
+
+
 def list_parts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     """Return all parts ordered by code."""
     return conn.execute("SELECT * FROM parts ORDER BY code").fetchall()
