@@ -35,6 +35,9 @@ def create_order(
         raise ValidationError("برای این قطعه روند تولید (OPC) تعریف نشده است.")
     if ordered_at is None:
         ordered_at = datetime.now().strftime(TIME_FORMAT)
+    else:
+        # Stored zero-padded, because times are also compared as text in SQL
+        ordered_at = _parse_time(ordered_at, "زمان ثبت سفارش").strftime(TIME_FORMAT)
 
     # One transaction: the order and all its steps are saved together or not at all.
     # Only the root step starts as active; every other step waits for its parent.
@@ -112,8 +115,8 @@ def complete_step(
             order_step_id,
             input_qty,
             output_qty,
-            started_at,
-            finished_at,
+            start.strftime(TIME_FORMAT),
+            finish.strftime(TIME_FORMAT),
             operator_id,
         )
         if changed == 0:

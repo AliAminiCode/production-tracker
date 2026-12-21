@@ -336,3 +336,21 @@ def test_failure_while_filling_completed_at_rolls_back_the_last_step(
 
     assert _status(seeded, last_step_id) == db.STATUS_ACTIVE
     assert _completed_at(seeded, order_id) is None
+
+
+def test_step_times_are_stored_zero_padded(seeded):
+    part_id = db.list_parts(seeded)[0]["part_id"]
+    services.create_order(seeded, part_id, 5, "2026-11-07 08:00:00")
+    step_id = seeded.execute(
+        "SELECT order_step_id FROM order_steps WHERE status = 'active'"
+    ).fetchone()[0]
+
+    services.complete_step(
+        seeded, step_id, 5, 5, "2026-11-7 9:00:00", "2026-11-7 10:00:00", 1
+    )
+
+    row = seeded.execute(
+        "SELECT started_at, finished_at FROM order_steps WHERE order_step_id = ?",
+        (step_id,),
+    ).fetchone()
+    assert tuple(row) == ("2026-11-07 09:00:00", "2026-11-07 10:00:00")

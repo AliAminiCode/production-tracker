@@ -152,3 +152,18 @@ def test_failure_midway_leaves_no_partial_order(seeded, monkeypatch):
     # The transaction must roll back all inserted records.
     assert _count(seeded, "production_orders") == 0
     assert _count(seeded, "order_steps") == 0
+
+
+@pytest.mark.parametrize("ordered_at", ["abc", "", "2026-11-07", 5])
+def test_invalid_order_time_is_rejected(seeded, ordered_at):
+    with pytest.raises(services.ValidationError, match="زمان ثبت سفارش"):
+        services.create_order(seeded, _part_id(seeded, "P-001"), 1, ordered_at)
+
+    assert _count(seeded, "production_orders") == 0
+
+
+def test_order_time_is_stored_zero_padded(seeded):
+    services.create_order(seeded, _part_id(seeded, "P-001"), 1, "2026-11-7 8:00:00")
+
+    row = seeded.execute("SELECT ordered_at FROM production_orders").fetchone()
+    assert row["ordered_at"] == ORDERED_AT
