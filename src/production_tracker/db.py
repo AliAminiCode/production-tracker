@@ -114,6 +114,19 @@ def list_operators(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     ).fetchall()
 
 
+def get_user_for_login(conn: sqlite3.Connection, username: str) -> sqlite3.Row | None:
+    """Return the active user with this username, with the password hash, or None.
+
+    The only query that reads password_hash; it is used by services for login and
+    its row must never reach the UI.
+    """
+    return conn.execute(
+        "SELECT user_id, first_name, last_name, role, password_hash "
+        "FROM users WHERE username = ? AND is_active = 1",
+        (username,),
+    ).fetchone()
+
+
 def list_parts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     """Return all parts ordered by code."""
     return conn.execute("SELECT * FROM parts ORDER BY code").fetchall()

@@ -31,6 +31,15 @@ class Operator(TypedDict):
     last_name: str
 
 
+class AuthUser(TypedDict):
+    """A user who logged in; it never carries the password hash."""
+
+    user_id: int
+    first_name: str
+    last_name: str
+    role: str
+
+
 class OpcStep(TypedDict):
     """One step of a part's process plan; parent_step_id is None for the root."""
 
