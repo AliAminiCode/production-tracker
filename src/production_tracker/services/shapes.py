@@ -40,6 +40,13 @@ class AuthUser(TypedDict):
     role: str
 
 
+class LoginResult(TypedDict):
+    """The answer to a successful login; the token is shown only this once."""
+
+    token: str
+    user: AuthUser
+
+
 class OpcStep(TypedDict):
     """One step of a part's process plan; parent_step_id is None for the root."""
 

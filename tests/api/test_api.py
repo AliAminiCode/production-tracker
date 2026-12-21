@@ -112,6 +112,31 @@ def _pdf_file(name="roller.pdf", content=PDF_BYTES):
     return {"pdf": (name, content, "application/pdf")}
 
 
+# ---------------------------------------------------------------- login
+
+
+def _login(conn, password):
+    services.create_admin(conn, "علی", "مدیر", "admin", "pw-123")
+    body = {"username": "admin", "password": password}
+    return _client(conn).post("/login", json=body)
+
+
+def test_login_returns_a_token_and_the_user_without_the_hash(seeded):
+    response = _login(seeded, "pw-123")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body["user"]) == {"user_id", "first_name", "last_name", "role"}
+    assert services.get_session_user(seeded, body["token"]) == body["user"]
+
+
+def test_login_with_a_wrong_password_is_a_400(seeded):
+    response = _login(seeded, "wrong")
+
+    assert response.status_code == 400
+    assert "رمز عبور" in response.json()["detail"]
+
+
 # ---------------------------------------------------------------- workstations
 
 

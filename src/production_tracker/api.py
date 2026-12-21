@@ -42,6 +42,11 @@ class OperatorIn(BaseModel):
     last_name: str
 
 
+class LoginIn(BaseModel):
+    username: str
+    password: str
+
+
 class OrderIn(BaseModel):
     part_id: StrictInt
     quantity: StrictInt
@@ -123,6 +128,12 @@ def create_app(
 
     # Plain `def`, not `async def`: FastAPI runs them in a worker thread, so the
     # blocking database and file calls do not freeze the event loop.
+
+    # ------------------------------------------------------------ login
+
+    @app.post("/login")
+    def login(body: LoginIn, conn: Conn) -> services.LoginResult:
+        return services.login(conn, body.username, body.password)
 
     # ------------------------------------------------------------ base definitions
 

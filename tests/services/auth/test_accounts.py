@@ -155,3 +155,23 @@ def test_operator_cannot_take_the_admins_name(seeded):
 
     with pytest.raises(services.ValidationError):
         services.create_operator(seeded, "علی", "مدیر")
+
+
+# ---------------------------------------------------------------- login
+
+
+def test_login_returns_a_token_of_that_user(seeded):
+    _add_login(seeded)
+
+    result = services.login(seeded, "reza", PASSWORD)
+
+    assert services.get_session_user(seeded, result["token"]) == result["user"]
+
+
+def test_failed_login_creates_no_session(seeded):
+    _add_login(seeded)
+
+    with pytest.raises(services.ValidationError, match="رمز عبور"):
+        services.login(seeded, "reza", "wrong")
+
+    assert seeded.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 0

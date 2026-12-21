@@ -1,11 +1,12 @@
-"""Login: check a username and a password."""
+"""Login: check a username and a password, then start a session."""
 
 import sqlite3
 
 from production_tracker import db
 from production_tracker.services.common import ValidationError, _clean_text
 from production_tracker.services.passwords import hash_password, verify_password
-from production_tracker.services.shapes import AuthUser
+from production_tracker.services.sessions import create_session
+from production_tracker.services.shapes import AuthUser, LoginResult
 
 # One message for every failure, so it does not tell which username exists
 LOGIN_FAILED = "نام کاربری یا رمز عبور درست نیست."
@@ -28,3 +29,10 @@ def authenticate(conn: sqlite3.Connection, username: str, password: str) -> Auth
         last_name=row["last_name"],
         role=row["role"],
     )
+
+
+def login(conn: sqlite3.Connection, username: str, password: str) -> LoginResult:
+    """Check the credentials and return a new session token with its user."""
+    user = authenticate(conn, username, password)
+    token = create_session(conn, user["user_id"])
+    return LoginResult(token=token, user=user)
