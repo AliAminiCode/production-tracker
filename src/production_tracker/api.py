@@ -15,6 +15,10 @@ How it works:
   under its ORIGINAL file name into a temporary folder and its path is given to
   services, which copies it into drawings_dir and checks it. The temporary folder is
   removed afterwards. A download sends the stored file.
+- Token check: get_current_user reads `Authorization: Bearer <token>` and asks
+  services.get_session_user. A missing, malformed, unknown, expired or revoked token
+  is HTTP 401 (who you are is unknown), not 400 (a business rule was broken). Only
+  GET /me uses it so far.
 """
 
 import shutil
@@ -25,7 +29,15 @@ from contextlib import contextmanager
 from pathlib import Path, PureWindowsPath
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi import (
+    Depends,
+    FastAPI,
+    Form,
+    Header,
+    HTTPException,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, StrictInt, TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
@@ -85,6 +97,16 @@ def _parse_plan(text: str) -> list[dict]:
     return [step.model_dump() for step in steps]
 
 
+def _bearer_token(authorization: str | None) -> str:
+    """The token of an 'Authorization: Bearer <token>' header, or '' if it has none.
+
+    A missing or malformed header gives an empty token, and services rejects an empty
+    token with its own Persian message, so the API holds no message of its own.
+    """
+    scheme, _, token = (authorization or "").partition(" ")
+    return token.strip() if scheme.lower() == "bearer" else ""
+
+
 @contextmanager
 def _saved_upload(upload: UploadFile) -> Iterator[Path]:
     """Write an uploaded file under its original name in a temporary folder.
@@ -120,6 +142,23 @@ def create_app(
     # One alias for every endpoint: a request-scoped connection from get_conn.
     Conn = Annotated[sqlite3.Connection, Depends(get_conn)]
 
+    def get_current_user(
+        conn: Conn, authorization: Annotated[str | None, Header()] = None
+    ) -> services.AuthUser:
+        """The user of the request's token; any problem with the token is a 401."""
+        try:
+            return services.get_session_user(conn, _bearer_token(authorization))
+        except services.ValidationError as error:
+            # Caught here, so the general 400 handler below never sees it
+            raise HTTPException(
+                status_code=401,
+                detail=str(error),
+                headers={"WWW-Authenticate": "Bearer"},
+            ) from None
+
+    # One alias for the endpoints that need a logged-in user.
+    CurrentUser = Annotated[services.AuthUser, Depends(get_current_user)]
+
     @app.exception_handler(services.ValidationError)
     async def on_validation_error(
         _request: Request, error: services.ValidationError
@@ -134,6 +173,10 @@ def create_app(
     @app.post("/login")
     def login(body: LoginIn, conn: Conn) -> services.LoginResult:
         return services.login(conn, body.username, body.password)
+
+    @app.get("/me")
+    def me(user: CurrentUser) -> services.AuthUser:
+        return user
 
     # ------------------------------------------------------------ base definitions
 

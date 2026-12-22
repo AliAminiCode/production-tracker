@@ -13,6 +13,7 @@ created it). Tests that touch drawings use tmp_path as the drawings folder.
 import json
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from production_tracker import api, seed, services
@@ -135,6 +136,67 @@ def test_login_with_a_wrong_password_is_a_400(seeded):
 
     assert response.status_code == 400
     assert "رمز عبور" in response.json()["detail"]
+
+
+# ---------------------------------------------------------------- me (token check)
+
+
+def _token(conn):
+    services.create_admin(conn, "علی", "مدیر", "admin", "pw-123")
+    return services.login(conn, "admin", "pw-123")["token"]
+
+
+def _me(conn, authorization=None):
+    headers = {} if authorization is None else {"Authorization": authorization}
+    return _client(conn).get("/me", headers=headers)
+
+
+def test_me_returns_the_user_of_the_token_without_the_hash(seeded):
+    token = _token(seeded)
+
+    response = _me(seeded, f"Bearer {token}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"user_id", "first_name", "last_name", "role"}
+    assert (body["first_name"], body["role"]) == ("علی", "admin")
+
+
+def test_scheme_name_is_accepted_in_any_letter_case(seeded):
+    token = _token(seeded)
+
+    assert _me(seeded, f"bearer {token}").status_code == 200
+
+
+def test_me_without_a_header_is_a_401_with_the_persian_message(seeded):
+    response = _me(seeded)
+
+    assert response.status_code == 401
+    assert "نشست" in response.json()["detail"]
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+@pytest.mark.parametrize(
+    "header", ["abc", "Basic abc", "Bearer", "Bearer ", "Bearer wrong-token"]
+)
+def test_me_with_a_malformed_or_unknown_token_is_a_401(seeded, header):
+    _token(seeded)  # a real session exists, so only the header is wrong
+
+    assert _me(seeded, header).status_code == 401
+
+
+def test_me_with_an_expired_token_is_a_401(seeded):
+    token = _token(seeded)
+    seeded.execute("UPDATE sessions SET expires_at = '2000-01-01 00:00:00'")
+
+    assert _me(seeded, f"Bearer {token}").status_code == 401
+
+
+def test_me_with_a_revoked_token_is_a_401(seeded):
+    token = _token(seeded)
+    seeded.execute("UPDATE sessions SET revoked_at = '2000-01-01 00:00:00'")
+
+    assert _me(seeded, f"Bearer {token}").status_code == 401
 
 
 # ---------------------------------------------------------------- workstations
