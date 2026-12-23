@@ -374,6 +374,27 @@ def test_login_for_an_unknown_operator_is_a_400(seeded):
     assert "وجود ندارد" in response.json()["detail"]
 
 
+def test_admin_sets_the_workstations_of_an_operator(seeded):
+    station_id = _station_id(seeded, "برش")
+
+    response = _admin_client(seeded).put(
+        "/operators/1/workstations", json={"workstation_ids": [station_id]}
+    )
+
+    assert response.status_code == 204
+    rows = seeded.execute("SELECT * FROM user_workstations").fetchall()
+    assert [tuple(row) for row in rows] == [(1, station_id)]
+
+
+def test_unknown_workstation_for_an_operator_is_a_400(seeded):
+    response = _admin_client(seeded).put(
+        "/operators/1/workstations", json={"workstation_ids": [999]}
+    )
+
+    assert response.status_code == 400
+    assert "وجود ندارد" in response.json()["detail"]
+
+
 # ---------------------------------------------------------------- parts
 
 
@@ -401,6 +422,7 @@ ADMIN_ENDPOINTS = [
     ("post", "/operators"),
     ("put", "/operators/1"),
     ("put", "/operators/1/login"),
+    ("put", "/operators/1/workstations"),
     ("post", "/parts"),
     ("put", "/parts/1"),
     ("post", "/orders"),

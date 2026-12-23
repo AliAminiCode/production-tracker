@@ -1,5 +1,5 @@
 """Tests of the login accounts: authenticate, create_admin, login and
-set_operator_login.
+set_operator_login and set_operator_workstations.
 """
 
 import pytest
@@ -268,3 +268,85 @@ def test_failed_session_revoke_keeps_the_old_login(seeded, monkeypatch):
         services.set_operator_login(seeded, 1, "reza2", "new-pw")
 
     assert _stored_login(seeded) == before
+
+
+# ---------------------------------------------------------------- set_operator_workstations
+
+
+def _allowed(conn, user_id=1):
+    rows = conn.execute(
+        "SELECT workstation_id FROM user_workstations WHERE user_id = ? "
+        "ORDER BY workstation_id",
+        (user_id,),
+    ).fetchall()
+    return [row["workstation_id"] for row in rows]
+
+
+def test_new_list_replaces_the_old_one(seeded):
+    services.set_operator_workstations(seeded, 1, [1, 3])
+
+    services.set_operator_workstations(seeded, 1, [1, 4])
+
+    assert _allowed(seeded) == [1, 4]
+
+
+def test_empty_list_removes_every_workstation(seeded):
+    services.set_operator_workstations(seeded, 1, [1, 3])
+
+    services.set_operator_workstations(seeded, 1, [])
+
+    assert _allowed(seeded) == []
+
+
+def test_other_operators_keep_their_workstations(seeded):
+    services.set_operator_workstations(seeded, 2, [2])
+
+    services.set_operator_workstations(seeded, 1, [1])
+
+    assert _allowed(seeded, 2) == [2]
+
+
+@pytest.mark.parametrize("operator_id", [999, True, "1", None])
+def test_workstations_of_an_unknown_operator_are_rejected(seeded, operator_id):
+    with pytest.raises(services.ValidationError, match="اپراتور"):
+        services.set_operator_workstations(seeded, operator_id, [1])
+
+
+def test_the_admin_gets_no_workstations(seeded):
+    admin_id = _create_admin(seeded)
+
+    with pytest.raises(services.ValidationError, match="اپراتور"):
+        services.set_operator_workstations(seeded, admin_id, [1])
+
+
+@pytest.mark.parametrize(
+    ("workstation_ids", "message"),
+    [
+        ([999], "وجود ندارد"),
+        ([True], "وجود ندارد"),
+        (["1"], "وجود ندارد"),
+        ([2, 2], "فقط یک بار"),
+        (None, "معتبر نیست"),
+    ],
+)
+def test_bad_workstation_list_keeps_the_old_one(seeded, workstation_ids, message):
+    services.set_operator_workstations(seeded, 1, [1])
+
+    with pytest.raises(services.ValidationError, match=message):
+        services.set_operator_workstations(seeded, 1, workstation_ids)
+
+    assert _allowed(seeded) == [1]
+
+
+def test_failed_insert_keeps_the_old_workstations(seeded, monkeypatch):
+    services.set_operator_workstations(seeded, 1, [1, 3])
+
+    def failing(*args):
+        raise RuntimeError("simulated failure")
+
+    monkeypatch.setattr(db, "insert_user_workstation", failing)
+
+    with pytest.raises(RuntimeError):
+        services.set_operator_workstations(seeded, 1, [2])
+
+    assert _allowed(seeded) == [1, 3]

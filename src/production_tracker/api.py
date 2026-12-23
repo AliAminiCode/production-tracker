@@ -20,8 +20,8 @@ How it works:
   is HTTP 401 (who you are is unknown), not 400 (a business rule was broken).
 - Role check: require_admin asks services.require_admin; a known user with the wrong
   role gets HTTP 403. So far the admin is needed to create or edit the definition
-  data (workstations, operators, parts), to set an operator's login, to create an order and to read the reports
-  and the order trace. Listing workstations, operators, parts and plan steps and
+  data (workstations, operators, parts), to set an operator's login and workstations,
+  to create an order and to read the reports and the order trace. Listing workstations, operators, parts and plan steps and
   downloading a part's drawing need a logged-in user of any role (401 only).
 """
 
@@ -61,6 +61,10 @@ class OperatorIn(BaseModel):
 class LoginIn(BaseModel):
     username: str
     password: str
+
+
+class WorkstationListIn(BaseModel):
+    workstation_ids: list[StrictInt]
 
 
 class OrderIn(BaseModel):
@@ -246,6 +250,16 @@ def create_app(
     @app.put("/operators/{operator_id}/login", status_code=204, dependencies=ADMIN_ONLY)
     def set_operator_login(operator_id: int, body: LoginIn, conn: Conn) -> None:
         services.set_operator_login(conn, operator_id, body.username, body.password)
+
+    @app.put(
+        "/operators/{operator_id}/workstations",
+        status_code=204,
+        dependencies=ADMIN_ONLY,
+    )
+    def set_operator_workstations(
+        operator_id: int, body: WorkstationListIn, conn: Conn
+    ) -> None:
+        services.set_operator_workstations(conn, operator_id, body.workstation_ids)
 
     @app.get("/parts", dependencies=LOGGED_IN)
     def list_parts(conn: Conn) -> list[services.Part]:

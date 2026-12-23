@@ -40,6 +40,14 @@ CREATE TABLE sessions (
     revoked_at TEXT            -- NULL = still valid until expires_at
 );
 
+-- The workstations each operator is allowed to work at (set by the admin). It holds
+-- only the current permission, not history: a new list replaces the old rows.
+CREATE TABLE user_workstations (
+    user_id        INTEGER NOT NULL REFERENCES users (user_id) ON DELETE RESTRICT,
+    workstation_id INTEGER NOT NULL REFERENCES workstations (workstation_id) ON DELETE RESTRICT,
+    UNIQUE (user_id, workstation_id)
+);
+
 CREATE TABLE opc_steps (
     step_id        INTEGER PRIMARY KEY AUTOINCREMENT,
     part_id        INTEGER NOT NULL REFERENCES parts (part_id) ON DELETE RESTRICT,

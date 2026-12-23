@@ -320,6 +320,32 @@ def test_is_active_flag_rejects_other_values(conn):
         _insert_user(conn, is_active=2)
 
 
+# ---------------------------------------------------------------- user workstations
+
+
+def _allow(conn, user_id=1, workstation_id=1):
+    conn.execute(
+        "INSERT INTO user_workstations (user_id, workstation_id) VALUES (?, ?)",
+        (user_id, workstation_id),
+    )
+
+
+def test_same_workstation_cannot_be_allowed_twice(conn):
+    _prepare_order(conn)
+    _allow(conn)
+
+    with pytest.raises(sqlite3.IntegrityError):
+        _allow(conn)
+
+
+@pytest.mark.parametrize("values", [{"user_id": 999}, {"workstation_id": 999}])
+def test_allowed_workstation_must_point_to_existing_rows(conn, values):
+    _prepare_order(conn)
+
+    with pytest.raises(sqlite3.IntegrityError):
+        _allow(conn, **values)
+
+
 # ---------------------------------------------------------------- sessions
 
 

@@ -151,6 +151,25 @@ def update_operator_login(
     return cursor.rowcount
 
 
+def delete_user_workstations(conn: sqlite3.Connection, user_id: int) -> int:
+    """Remove every allowed workstation of one user; return rows removed.
+
+    The only delete in this module: these rows are current permissions, not history.
+    """
+    cursor = conn.execute("DELETE FROM user_workstations WHERE user_id = ?", (user_id,))
+    return cursor.rowcount
+
+
+def insert_user_workstation(
+    conn: sqlite3.Connection, user_id: int, workstation_id: int
+) -> None:
+    """Allow one user to work at one workstation."""
+    conn.execute(
+        "INSERT INTO user_workstations (user_id, workstation_id) VALUES (?, ?)",
+        (user_id, workstation_id),
+    )
+
+
 def insert_admin(
     conn: sqlite3.Connection,
     first_name: str,

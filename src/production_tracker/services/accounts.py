@@ -1,4 +1,4 @@
-"""Login accounts: the admin and the logins of operators."""
+"""Accounts: the admin, operator logins and the workstations of each operator."""
 
 import sqlite3
 from datetime import datetime
@@ -60,3 +60,25 @@ def set_operator_login(
     with conn:
         db.update_operator_login(conn, operator_id, login, password_hash)
         db.revoke_user_sessions(conn, operator_id, datetime.now().strftime(TIME_FORMAT))
+
+
+def set_operator_workstations(
+    conn: sqlite3.Connection, operator_id: int, workstation_ids: list[int]
+) -> None:
+    """Replace the workstations an operator may work at; an empty list allows none."""
+    if type(operator_id) is not int or not any(
+        op["user_id"] == operator_id for op in db.list_operators(conn)
+    ):
+        raise ValidationError("اپراتور انتخاب‌شده وجود ندارد.")
+    if type(workstation_ids) is not list:
+        raise ValidationError("فهرست ایستگاه‌ها معتبر نیست.")
+    known = {ws["workstation_id"] for ws in db.list_workstations(conn)}
+    if any(type(i) is not int or i not in known for i in workstation_ids):
+        raise ValidationError("ایستگاه انتخاب‌شده وجود ندارد.")
+    if len(set(workstation_ids)) != len(workstation_ids):
+        raise ValidationError("هر ایستگاه فقط یک بار می‌تواند در فهرست باشد.")
+    # One transaction: a failed insert must bring the old list back
+    with conn:
+        db.delete_user_workstations(conn, operator_id)
+        for workstation_id in workstation_ids:
+            db.insert_user_workstation(conn, operator_id, workstation_id)
