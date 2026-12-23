@@ -17,8 +17,11 @@ How it works:
   removed afterwards. A download sends the stored file.
 - Token check: get_current_user reads `Authorization: Bearer <token>` and asks
   services.get_session_user. A missing, malformed, unknown, expired or revoked token
-  is HTTP 401 (who you are is unknown), not 400 (a business rule was broken). Only
-  GET /me and POST /logout read the token so far.
+  is HTTP 401 (who you are is unknown), not 400 (a business rule was broken).
+- Role check: require_admin asks services.require_admin; a known user with the wrong
+  role gets HTTP 403. So far the admin is needed to create or edit the definition
+  data (workstations, operators, parts), to create an order and to read the reports
+  and the order trace.
 """
 
 import shutil
@@ -164,6 +167,19 @@ def create_app(
     # One alias for the endpoints that need a logged-in user.
     CurrentUser = Annotated[services.AuthUser, Depends(get_current_user)]
 
+    def require_admin(user: CurrentUser) -> None:
+        """Let only the admin through (401 comes first, from get_current_user)."""
+        services.require_admin(user)
+
+    # For `dependencies=` of the endpoints that only the admin may call.
+    ADMIN_ONLY = [Depends(require_admin)]
+
+    @app.exception_handler(services.PermissionDeniedError)
+    async def on_permission_denied(
+        _request: Request, error: services.PermissionDeniedError
+    ) -> JSONResponse:
+        return JSONResponse(status_code=403, content={"detail": str(error)})
+
     @app.exception_handler(services.ValidationError)
     async def on_validation_error(
         _request: Request, error: services.ValidationError
@@ -200,11 +216,11 @@ def create_app(
     def list_workstations(conn: Conn) -> list[services.Workstation]:
         return services.list_workstations(conn)
 
-    @app.post("/workstations", status_code=201)
+    @app.post("/workstations", status_code=201, dependencies=ADMIN_ONLY)
     def create_workstation(body: WorkstationIn, conn: Conn) -> dict[str, int]:
         return {"workstation_id": services.create_workstation(conn, body.name)}
 
-    @app.put("/workstations/{workstation_id}", status_code=204)
+    @app.put("/workstations/{workstation_id}", status_code=204, dependencies=ADMIN_ONLY)
     def update_workstation(
         workstation_id: int, body: WorkstationIn, conn: Conn
     ) -> None:
@@ -214,12 +230,12 @@ def create_app(
     def list_operators(conn: Conn) -> list[services.Operator]:
         return services.list_operators(conn)
 
-    @app.post("/operators", status_code=201)
+    @app.post("/operators", status_code=201, dependencies=ADMIN_ONLY)
     def create_operator(body: OperatorIn, conn: Conn) -> dict[str, int]:
         operator_id = services.create_operator(conn, body.first_name, body.last_name)
         return {"operator_id": operator_id}
 
-    @app.put("/operators/{operator_id}", status_code=204)
+    @app.put("/operators/{operator_id}", status_code=204, dependencies=ADMIN_ONLY)
     def update_operator(operator_id: int, body: OperatorIn, conn: Conn) -> None:
         services.update_operator(conn, operator_id, body.first_name, body.last_name)
 
@@ -233,7 +249,7 @@ def create_app(
 
     # ------------------------------------------------------------ production flow
 
-    @app.post("/orders", status_code=201)
+    @app.post("/orders", status_code=201, dependencies=ADMIN_ONLY)
     def create_order(body: OrderIn, conn: Conn) -> dict[str, int]:
         order_id = services.create_order(
             conn, body.part_id, body.quantity, body.ordered_at
@@ -258,25 +274,25 @@ def create_app(
 
     # ------------------------------------------------------------ reports (read only)
 
-    @app.get("/reports/completed-orders")
+    @app.get("/reports/completed-orders", dependencies=ADMIN_ONLY)
     def completed_orders(conn: Conn) -> list[services.CompletedOrder]:
         return services.get_completed_orders(conn)
 
-    @app.get("/reports/multi-ordered-parts")
+    @app.get("/reports/multi-ordered-parts", dependencies=ADMIN_ONLY)
     def multi_ordered_parts(conn: Conn) -> list[services.MultiOrderedPart]:
         return services.get_multi_ordered_parts(conn)
 
-    @app.get("/reports/in-progress-steps")
+    @app.get("/reports/in-progress-steps", dependencies=ADMIN_ONLY)
     def in_progress_steps(conn: Conn) -> list[services.InProgressStep]:
         return services.get_in_progress_steps(conn)
 
-    @app.get("/orders/{order_id}/trace")
+    @app.get("/orders/{order_id}/trace", dependencies=ADMIN_ONLY)
     def order_trace(order_id: int, conn: Conn) -> list[services.TraceStep]:
         return services.get_order_trace(conn, order_id)
 
     # ------------------------------------------------------------ drawings
 
-    @app.post("/parts", status_code=201)
+    @app.post("/parts", status_code=201, dependencies=ADMIN_ONLY)
     def create_part(
         code: Annotated[str, Form()],
         name: Annotated[str, Form()],
@@ -291,7 +307,7 @@ def create_app(
             )
         return {"part_id": part_id}
 
-    @app.put("/parts/{part_id}", status_code=204)
+    @app.put("/parts/{part_id}", status_code=204, dependencies=ADMIN_ONLY)
     def update_part(
         part_id: int,
         code: Annotated[str, Form()],

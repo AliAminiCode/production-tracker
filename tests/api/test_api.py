@@ -53,6 +53,15 @@ def _client(conn, drawings_dir=UNUSED_DRAWINGS_DIR):
     return TestClient(api.create_app(lambda: shared, drawings_dir))
 
 
+def _admin_client(conn, drawings_dir=UNUSED_DRAWINGS_DIR):
+    """A client that sends the admin's token; call it once per test."""
+    server = _client(conn, drawings_dir)
+    services.create_admin(conn, "علی", "مدیر", "admin", "pw-123")
+    token = services.login(conn, "admin", "pw-123")["token"]
+    server.headers["Authorization"] = f"Bearer {token}"
+    return server
+
+
 def _station_id(conn, name):
     return next(
         w["workstation_id"]
@@ -144,6 +153,10 @@ def test_login_with_a_wrong_password_is_a_400(seeded):
 def _token(conn):
     services.create_admin(conn, "علی", "مدیر", "admin", "pw-123")
     return services.login(conn, "admin", "pw-123")["token"]
+
+
+def _bearer(token):
+    return {"Authorization": f"Bearer {token}"}
 
 
 def _me(conn, authorization=None):
@@ -263,7 +276,9 @@ def test_workstations_are_listed_as_json(seeded):
 
 
 def test_workstation_is_created_and_its_id_returned(seeded):
-    response = _client(seeded).post("/workstations", json={"name": "لیزر"})
+    response = _client(seeded).post(
+        "/workstations", json={"name": "لیزر"}, headers=_bearer(_token(seeded))
+    )
 
     assert response.status_code == 201
     station_id = response.json()["workstation_id"]
@@ -272,7 +287,9 @@ def test_workstation_is_created_and_its_id_returned(seeded):
 
 
 def test_duplicate_workstation_is_a_400_with_its_persian_message(seeded):
-    response = _client(seeded).post("/workstations", json={"name": "برش"})
+    response = _client(seeded).post(
+        "/workstations", json={"name": "برش"}, headers=_bearer(_token(seeded))
+    )
 
     assert response.status_code == 400
     assert "قبلاً ثبت شده" in response.json()["detail"]
@@ -282,7 +299,9 @@ def test_workstation_is_renamed(seeded):
     station_id = _station_id(seeded, "برش")
 
     response = _client(seeded).put(
-        f"/workstations/{station_id}", json={"name": "برش لیزری"}
+        f"/workstations/{station_id}",
+        json={"name": "برش لیزری"},
+        headers=_bearer(_token(seeded)),
     )
 
     assert response.status_code == 204
@@ -290,7 +309,9 @@ def test_workstation_is_renamed(seeded):
 
 
 def test_renaming_an_unknown_workstation_is_a_400(seeded):
-    response = _client(seeded).put("/workstations/999", json={"name": "لیزر"})
+    response = _client(seeded).put(
+        "/workstations/999", json={"name": "لیزر"}, headers=_bearer(_token(seeded))
+    )
 
     assert response.status_code == 400
 
@@ -299,14 +320,14 @@ def test_renaming_an_unknown_workstation_is_a_400(seeded):
 
 
 def test_operators_are_listed_as_json(seeded):
-    response = _client(seeded).get("/operators")
+    response = _admin_client(seeded).get("/operators")
 
     assert response.status_code == 200
     assert response.json() == services.list_operators(seeded)
 
 
 def test_operator_is_created_and_its_id_returned(seeded):
-    response = _client(seeded).post(
+    response = _admin_client(seeded).post(
         "/operators", json={"first_name": "یاسر", "last_name": "کاظمی"}
     )
 
@@ -315,7 +336,7 @@ def test_operator_is_created_and_its_id_returned(seeded):
 
 
 def test_duplicate_operator_is_a_400(seeded):
-    response = _client(seeded).post(
+    response = _admin_client(seeded).post(
         "/operators", json={"first_name": "رضا", "last_name": "احمدی"}
     )
 
@@ -325,7 +346,7 @@ def test_duplicate_operator_is_a_400(seeded):
 def test_operator_is_renamed(seeded):
     operator_id = _operator_id(seeded, "رضا", "احمدی")
 
-    response = _client(seeded).put(
+    response = _admin_client(seeded).put(
         f"/operators/{operator_id}",
         json={"first_name": "رضا", "last_name": "کاظمی"},
     )
@@ -353,13 +374,63 @@ def test_opc_steps_of_a_part_are_listed(seeded):
     assert response.json() == services.list_opc_steps(seeded, part_id)
 
 
+# ---------------------------------------------------------------- admin only
+
+ADMIN_ENDPOINTS = [
+    ("post", "/workstations"),
+    ("put", "/workstations/1"),
+    ("post", "/operators"),
+    ("put", "/operators/1"),
+    ("post", "/parts"),
+    ("put", "/parts/1"),
+    ("post", "/orders"),
+    ("get", "/reports/completed-orders"),
+    ("get", "/reports/multi-ordered-parts"),
+    ("get", "/reports/in-progress-steps"),
+    ("get", "/orders/1/trace"),
+]
+
+
+def _definitions(conn):
+    return (
+        services.list_workstations(conn),
+        services.list_operators(conn),
+        services.list_parts(conn),
+        services.get_in_progress_steps(conn),
+    )
+
+
+@pytest.mark.parametrize(("method", "url"), ADMIN_ENDPOINTS)
+def test_admin_endpoint_without_a_token_is_a_401(seeded, method, url):
+    before = _definitions(seeded)
+
+    response = _client(seeded).request(method, url)
+
+    assert response.status_code == 401
+    assert _definitions(seeded) == before
+
+
+@pytest.mark.parametrize("role", ["operator", "customer"])
+@pytest.mark.parametrize(("method", "url"), ADMIN_ENDPOINTS)
+def test_admin_endpoint_as_a_non_admin_is_a_403(seeded, role, method, url):
+    seeded.execute("UPDATE users SET role = ? WHERE user_id = 1", (role,))
+    token = services.create_session(seeded, 1)
+    before = _definitions(seeded)
+
+    response = _client(seeded).request(method, url, headers=_bearer(token))
+
+    assert response.status_code == 403
+    assert "دسترسی" in response.json()["detail"]
+    assert _definitions(seeded) == before
+
+
 # ---------------------------------------------------------------- orders
 
 
 def test_order_is_created_and_waits_at_the_first_station(seeded):
     body = {"part_id": _part_id(seeded, "P-001"), "quantity": 5}
 
-    response = _client(seeded).post("/orders", json=body)
+    response = _admin_client(seeded).post("/orders", json=body)
 
     assert response.status_code == 201
     order_id = response.json()["order_id"]
@@ -373,7 +444,7 @@ def test_order_time_can_be_given(seeded):
         "ordered_at": ORDERED_AT,
     }
 
-    order_id = _client(seeded).post("/orders", json=body).json()["order_id"]
+    order_id = _admin_client(seeded).post("/orders", json=body).json()["order_id"]
 
     row = seeded.execute(
         "SELECT ordered_at FROM production_orders WHERE order_id = ?", (order_id,)
@@ -382,7 +453,9 @@ def test_order_time_can_be_given(seeded):
 
 
 def test_order_for_an_unknown_part_is_a_400(seeded):
-    response = _client(seeded).post("/orders", json={"part_id": 999, "quantity": 5})
+    response = _admin_client(seeded).post(
+        "/orders", json={"part_id": 999, "quantity": 5}
+    )
 
     assert response.status_code == 400
 
@@ -393,7 +466,7 @@ def test_order_quantity_above_the_limit_is_a_400(seeded):
         "quantity": services.MAX_ORDER_QUANTITY + 1,
     }
 
-    response = _client(seeded).post("/orders", json=body)
+    response = _admin_client(seeded).post("/orders", json=body)
 
     assert response.status_code == 400
 
@@ -401,7 +474,7 @@ def test_order_quantity_above_the_limit_is_a_400(seeded):
 def test_order_quantity_as_text_is_refused_with_422(seeded):
     body = {"part_id": _part_id(seeded, "P-001"), "quantity": "5"}
 
-    response = _client(seeded).post("/orders", json=body)
+    response = _admin_client(seeded).post("/orders", json=body)
 
     assert response.status_code == 422
     assert services.list_active_steps(seeded, _station_id(seeded, "برش")) == []
@@ -494,7 +567,7 @@ def test_quantity_as_text_or_boolean_is_refused_with_422(seeded):
 
 
 def test_reports_are_empty_lists_without_orders(seeded):
-    client = _client(seeded)
+    client = _admin_client(seeded)
 
     assert client.get("/reports/completed-orders").json() == []
     assert client.get("/reports/multi-ordered-parts").json() == []
@@ -504,7 +577,7 @@ def test_reports_are_empty_lists_without_orders(seeded):
 def test_completed_orders_are_listed_with_the_delivered_quantity(seeded):
     seed.populate_sample_orders(seeded)
 
-    response = _client(seeded).get("/reports/completed-orders")
+    response = _admin_client(seeded).get("/reports/completed-orders")
 
     assert response.status_code == 200
     assert response.json() == services.get_completed_orders(seeded)
@@ -514,7 +587,7 @@ def test_completed_orders_are_listed_with_the_delivered_quantity(seeded):
 def test_multi_ordered_parts_are_listed(seeded):
     seed.populate_sample_orders(seeded)
 
-    response = _client(seeded).get("/reports/multi-ordered-parts")
+    response = _admin_client(seeded).get("/reports/multi-ordered-parts")
 
     assert response.status_code == 200
     rows = response.json()
@@ -526,7 +599,7 @@ def test_multi_ordered_parts_are_listed(seeded):
 def test_in_progress_steps_are_listed(seeded):
     seed.populate_sample_orders(seeded)
 
-    response = _client(seeded).get("/reports/in-progress-steps")
+    response = _admin_client(seeded).get("/reports/in-progress-steps")
 
     assert response.status_code == 200
     assert response.json() == services.get_in_progress_steps(seeded)
@@ -537,7 +610,7 @@ def test_order_trace_lists_every_step_of_the_order(seeded):
     seed.populate_sample_orders(seeded)
     order_id = services.get_completed_orders(seeded)[0]["order_id"]
 
-    response = _client(seeded).get(f"/orders/{order_id}/trace")
+    response = _admin_client(seeded).get(f"/orders/{order_id}/trace")
 
     assert response.status_code == 200
     assert response.json() == services.get_order_trace(seeded, order_id)
@@ -545,7 +618,7 @@ def test_order_trace_lists_every_step_of_the_order(seeded):
 
 
 def test_trace_of_an_unknown_order_is_a_400(seeded):
-    response = _client(seeded).get("/orders/999/trace")
+    response = _admin_client(seeded).get("/orders/999/trace")
 
     assert response.status_code == 400
     assert "وجود ندارد" in response.json()["detail"]
@@ -555,7 +628,7 @@ def test_trace_of_an_unknown_order_is_a_400(seeded):
 
 
 def test_part_is_created_with_its_plan_and_the_pdf_is_copied(seeded, tmp_path):
-    response = _client(seeded, tmp_path).post(
+    response = _admin_client(seeded, tmp_path).post(
         "/parts", data=_new_part_form(seeded), files=_pdf_file()
     )
 
@@ -568,7 +641,7 @@ def test_part_is_created_with_its_plan_and_the_pdf_is_copied(seeded, tmp_path):
 
 
 def test_a_path_in_the_uploaded_file_name_is_reduced_to_the_name(seeded, tmp_path):
-    response = _client(seeded, tmp_path).post(
+    response = _admin_client(seeded, tmp_path).post(
         "/parts", data=_new_part_form(seeded), files=_pdf_file("some/folder/roller.pdf")
     )
 
@@ -579,7 +652,7 @@ def test_a_path_in_the_uploaded_file_name_is_reduced_to_the_name(seeded, tmp_pat
 def test_plan_that_is_not_json_is_refused_with_422(seeded, tmp_path):
     parts_before = services.list_parts(seeded)
 
-    response = _client(seeded, tmp_path).post(
+    response = _admin_client(seeded, tmp_path).post(
         "/parts", data=_new_part_form(seeded, steps="not json"), files=_pdf_file()
     )
 
@@ -600,7 +673,7 @@ def test_plan_step_number_as_text_is_refused_with_422(seeded, tmp_path):
         ]
     )
 
-    response = _client(seeded, tmp_path).post(
+    response = _admin_client(seeded, tmp_path).post(
         "/parts", data=_new_part_form(seeded, steps=steps), files=_pdf_file()
     )
 
@@ -611,7 +684,7 @@ def test_plan_step_number_as_text_is_refused_with_422(seeded, tmp_path):
 def test_a_file_that_is_not_a_pdf_is_a_400_and_nothing_is_saved(seeded, tmp_path):
     parts_before = services.list_parts(seeded)
 
-    response = _client(seeded, tmp_path).post(
+    response = _admin_client(seeded, tmp_path).post(
         "/parts", data=_new_part_form(seeded), files=_pdf_file("roller.txt")
     )
 
@@ -626,7 +699,7 @@ def test_a_drawing_name_already_in_the_folder_is_a_400_and_is_not_overwritten(
     (tmp_path / "roller.pdf").write_bytes(b"old")
     parts_before = services.list_parts(seeded)
 
-    response = _client(seeded, tmp_path).post(
+    response = _admin_client(seeded, tmp_path).post(
         "/parts", data=_new_part_form(seeded), files=_pdf_file()
     )
 
@@ -638,7 +711,7 @@ def test_a_drawing_name_already_in_the_folder_is_a_400_and_is_not_overwritten(
 def test_part_is_edited_without_a_new_file_and_keeps_its_drawing(seeded, tmp_path):
     part_id = _part_id(seeded, "P-001")
 
-    response = _client(seeded, tmp_path).put(
+    response = _admin_client(seeded, tmp_path).put(
         f"/parts/{part_id}", data={"code": "P-001", "name": "نام تازه"}
     )
 
@@ -654,7 +727,7 @@ def test_part_is_edited_without_a_new_file_and_keeps_its_drawing(seeded, tmp_pat
 def test_part_drawing_is_replaced_by_a_new_file(seeded, tmp_path):
     part_id = _part_id(seeded, "P-001")
 
-    response = _client(seeded, tmp_path).put(
+    response = _admin_client(seeded, tmp_path).put(
         f"/parts/{part_id}",
         data={"code": "P-001", "name": "بدنه"},
         files=_pdf_file("replacement.pdf"),
@@ -667,7 +740,7 @@ def test_part_drawing_is_replaced_by_a_new_file(seeded, tmp_path):
 
 
 def test_editing_an_unknown_part_is_a_400(seeded, tmp_path):
-    response = _client(seeded, tmp_path).put(
+    response = _admin_client(seeded, tmp_path).put(
         "/parts/999", data={"code": "P-999", "name": "نام"}
     )
 

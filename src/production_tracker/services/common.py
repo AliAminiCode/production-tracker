@@ -10,6 +10,10 @@ class ValidationError(Exception):
     """A broken business rule; the message is Persian and safe to show to the user."""
 
 
+class PermissionDeniedError(ValidationError):
+    """The user is known, but the role does not allow this action."""
+
+
 def _fa_number(value: int) -> str:
     """Format a number with thousands separators in Persian digits, for messages."""
     return f"{value:,}".translate(_PERSIAN_DIGITS)

@@ -118,6 +118,11 @@ def test_wrong_password_is_a_validation_error_and_no_token_is_kept(seeded, tmp_p
     assert "Authorization" not in server.headers
 
 
+def _login_admin(conn, http):
+    services.create_admin(conn, "علی", "مدیر", "admin", "pw-123")
+    http.login("admin", "pw-123")
+
+
 # ---------------------------------------------------------------- reads
 
 # Each read asks the client itself for the ids it needs, so one callable serves both.
@@ -142,6 +147,7 @@ READS = {
 def test_answer_equals_the_local_clients_answer(seeded, tmp_path, read):
     seed.populate_sample_orders(seeded)
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
 
     expected = read(local)
 
@@ -151,6 +157,7 @@ def test_answer_equals_the_local_clients_answer(seeded, tmp_path, read):
 
 def test_unknown_order_is_a_validation_error_with_its_persian_message(seeded, tmp_path):
     http, _local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
 
     with pytest.raises(client.ValidationError, match="وجود ندارد"):
         http.get_order_trace(999)
@@ -186,6 +193,7 @@ def _job_of(local, order_id):
 
 def test_workstation_is_created_and_renamed_through_the_api(seeded, tmp_path):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
 
     station_id = http.create_workstation("لیزر")
     assert _station_names(local)[station_id] == "لیزر"
@@ -196,6 +204,7 @@ def test_workstation_is_created_and_renamed_through_the_api(seeded, tmp_path):
 
 def test_duplicate_workstation_is_a_validation_error(seeded, tmp_path):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
     before = local.list_workstations()
 
     with pytest.raises(client.ValidationError, match="قبلاً ثبت شده"):
@@ -206,6 +215,7 @@ def test_duplicate_workstation_is_a_validation_error(seeded, tmp_path):
 
 def test_operator_is_created_and_renamed_through_the_api(seeded, tmp_path):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
 
     operator_id = http.create_operator("یاسر", "کاظمی")
     http.update_operator(operator_id, "یاسر", "نوری")
@@ -216,6 +226,7 @@ def test_operator_is_created_and_renamed_through_the_api(seeded, tmp_path):
 
 def test_order_is_created_and_waits_at_its_first_station(seeded, tmp_path):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
     part_id = local.list_parts()[0]["part_id"]
 
     order_id = http.create_order(part_id, 5, ORDERED_AT)
@@ -226,6 +237,7 @@ def test_order_is_created_and_waits_at_its_first_station(seeded, tmp_path):
 
 def test_order_without_a_time_uses_the_server_time(seeded, tmp_path):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
 
     order_id = http.create_order(local.list_parts()[0]["part_id"], 5)
 
@@ -234,6 +246,7 @@ def test_order_without_a_time_uses_the_server_time(seeded, tmp_path):
 
 def test_order_for_an_unknown_part_is_a_validation_error(seeded, tmp_path):
     http, _local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
 
     with pytest.raises(client.ValidationError):
         http.create_order(999, 5)
@@ -241,14 +254,18 @@ def test_order_for_an_unknown_part_is_a_validation_error(seeded, tmp_path):
 
 def test_quantity_of_the_wrong_type_is_refused_by_the_api_not_hidden(seeded, tmp_path):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
     part_id = local.list_parts()[0]["part_id"]
 
-    with pytest.raises(httpx2.HTTPStatusError):
+    with pytest.raises(httpx2.HTTPStatusError) as error:
         http.create_order(part_id, "5")
+
+    assert error.value.response.status_code == 422
 
 
 def test_finishing_a_step_unlocks_the_next_one(seeded, tmp_path):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
     order_id = http.create_order(local.list_parts()[0]["part_id"], 5, ORDERED_AT)
     job = _job_of(local, order_id)
     operator_id = local.list_operators()[0]["user_id"]
@@ -263,6 +280,7 @@ def test_wrong_input_quantity_is_a_validation_error_and_the_step_stays_active(
     seeded, tmp_path
 ):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
     order_id = http.create_order(local.list_parts()[0]["part_id"], 5, ORDERED_AT)
     job = _job_of(local, order_id)
     operator_id = local.list_operators()[0]["user_id"]
@@ -277,6 +295,7 @@ def test_wrong_input_quantity_is_a_validation_error_and_the_step_stays_active(
 
 def test_missing_operator_is_a_validation_error(seeded, tmp_path):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
     order_id = http.create_order(local.list_parts()[0]["part_id"], 5, ORDERED_AT)
     job = _job_of(local, order_id)
 
@@ -380,6 +399,7 @@ def test_drawing_of_an_unknown_part_is_a_validation_error(seeded, tmp_path):
 
 def test_part_is_created_with_its_plan_and_the_pdf_is_copied(seeded, tmp_path):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
 
     part_id = http.create_part_with_plan(
         "P-003", "دسته‌ی نورد", _picked(tmp_path), _plan(local)
@@ -395,6 +415,7 @@ def test_uploaded_drawing_with_a_persian_name_comes_back_under_that_name(
     seeded, tmp_path
 ):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
     part_id = http.create_part_with_plan(
         "P-003", "دسته‌ی نورد", _picked(tmp_path, "نقشه.pdf"), _plan(local)
     )
@@ -409,6 +430,7 @@ def test_file_that_is_not_a_pdf_is_a_validation_error_and_nothing_is_saved(
     seeded, tmp_path
 ):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
     parts_before = local.list_parts()
 
     with pytest.raises(client.ValidationError, match="PDF"):
@@ -424,6 +446,7 @@ def test_drawing_name_already_in_the_folder_is_rejected_and_not_overwritten(
     seeded, tmp_path
 ):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
     (_drawings(tmp_path) / "roller.pdf").write_bytes(b"old")
     parts_before = local.list_parts()
 
@@ -436,6 +459,7 @@ def test_drawing_name_already_in_the_folder_is_rejected_and_not_overwritten(
 
 def test_picked_file_that_does_not_exist_is_a_validation_error(seeded, tmp_path):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
     parts_before = local.list_parts()
 
     with pytest.raises(client.ValidationError, match="پیدا نشد"):
@@ -448,6 +472,7 @@ def test_picked_file_that_does_not_exist_is_a_validation_error(seeded, tmp_path)
 
 def test_part_is_edited_without_a_file_and_keeps_its_drawing(seeded, tmp_path):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
     part_id = _saved_part(local, "P-001")["part_id"]
 
     http.update_part(part_id, "P-001", "نام تازه")
@@ -461,6 +486,7 @@ def test_part_is_edited_without_a_file_and_keeps_its_drawing(seeded, tmp_path):
 
 def test_part_drawing_is_replaced_by_a_picked_file(seeded, tmp_path):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
     part_id = _saved_part(local, "P-001")["part_id"]
 
     http.update_part(part_id, "P-001", "بدنه", _picked(tmp_path, "replacement.pdf"))
@@ -471,6 +497,7 @@ def test_part_drawing_is_replaced_by_a_picked_file(seeded, tmp_path):
 
 def test_editing_an_unknown_part_is_a_validation_error(seeded, tmp_path):
     http, _local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
 
     with pytest.raises(client.ValidationError):
         http.update_part(999, "P-999", "نام")

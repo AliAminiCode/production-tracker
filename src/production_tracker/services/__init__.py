@@ -6,7 +6,7 @@ helpers (a leading underscore) stay in their own module and are not re-exported.
 """
 
 from production_tracker.services.accounts import create_admin
-from production_tracker.services.auth import authenticate, login
+from production_tracker.services.auth import authenticate, login, require_admin
 from production_tracker.services.catalog import (
     create_operator,
     create_part_with_plan,
@@ -19,7 +19,11 @@ from production_tracker.services.catalog import (
     update_part,
     update_workstation,
 )
-from production_tracker.services.common import TIME_FORMAT, ValidationError
+from production_tracker.services.common import (
+    TIME_FORMAT,
+    PermissionDeniedError,
+    ValidationError,
+)
 from production_tracker.services.drawings import (
     get_drawing_path,
     get_part_drawing_path,
@@ -70,6 +74,7 @@ __all__ = [
     "OpcStep",
     "Operator",
     "Part",
+    "PermissionDeniedError",
     "TraceStep",
     "ValidationError",
     "Workstation",
@@ -98,6 +103,7 @@ __all__ = [
     "login",
     "logout",
     "remove_orphan_drawings",
+    "require_admin",
     "update_operator",
     "update_part",
     "update_workstation",

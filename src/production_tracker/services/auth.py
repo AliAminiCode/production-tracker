@@ -3,7 +3,11 @@
 import sqlite3
 
 from production_tracker import db
-from production_tracker.services.common import ValidationError, _clean_text
+from production_tracker.services.common import (
+    PermissionDeniedError,
+    ValidationError,
+    _clean_text,
+)
 from production_tracker.services.passwords import hash_password, verify_password
 from production_tracker.services.sessions import create_session
 from production_tracker.services.shapes import AuthUser, LoginResult
@@ -36,3 +40,9 @@ def login(conn: sqlite3.Connection, username: str, password: str) -> LoginResult
     user = authenticate(conn, username, password)
     token = create_session(conn, user["user_id"])
     return LoginResult(token=token, user=user)
+
+
+def require_admin(user: AuthUser) -> None:
+    """Raise unless the logged-in user is the admin."""
+    if user["role"] != "admin":
+        raise PermissionDeniedError("شما به این بخش دسترسی ندارید.")
