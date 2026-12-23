@@ -14,6 +14,8 @@ How it works:
   written under its ORIGINAL file name into a temporary folder of its own and the
   path is returned, so the page can open it. A picked PDF is uploaded under its own
   file name. close() removes the downloaded files.
+- login() keeps the session token in the default headers of `http`, so every later
+  request sends it. It lives only in memory: it is never written to a file or a log.
 """
 
 import json
@@ -28,6 +30,7 @@ import httpx2
 
 from production_tracker.services import (
     ActiveStep,
+    AuthUser,
     CompletedOrder,
     InProgressStep,
     MultiOrderedPart,
@@ -100,6 +103,13 @@ class HttpClient:
         target = folder / _download_name(response)
         target.write_bytes(response.content)
         return target
+
+    def login(self, username: str, password: str) -> AuthUser:
+        """Log in and keep the token for every later request; return the user."""
+        body = {"username": username, "password": password}
+        result = self._request("POST", "/login", body).json()
+        self._http.headers["Authorization"] = f"Bearer {result['token']}"
+        return result["user"]
 
     def list_workstations(self) -> list[Workstation]:
         return self._get("/workstations")

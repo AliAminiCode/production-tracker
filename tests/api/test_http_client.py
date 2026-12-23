@@ -15,7 +15,7 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
-from production_tracker import api, client, http_client, seed
+from production_tracker import api, client, http_client, seed, services
 from production_tracker.http_client import HttpClient
 
 ORDERED_AT = "2026-11-07 08:00:00"
@@ -23,8 +23,8 @@ ORDERED_AT = "2026-11-07 08:00:00"
 STEP_START = "2026-11-07 09:00:00"
 STEP_END = "2026-11-07 10:00:00"
 PDF_BYTES = b"%PDF-1.4 test"
-# Only HttpClient has them: a LocalClient needs no clean-up of downloaded files
-HTTP_ONLY = {"close"}
+# Only HttpClient has them: a LocalClient has no token to get and no downloads to clean
+HTTP_ONLY = {"close", "login"}
 
 
 class _SharedConnection:
@@ -87,6 +87,35 @@ def test_every_local_client_method_exists_on_the_http_client():
 
 def test_validation_error_is_the_error_the_local_client_raises():
     assert http_client.ValidationError is client.ValidationError
+
+
+# ---------------------------------------------------------------- login
+
+
+def _server_with_admin(conn, tmp_path):
+    """An HttpClient and the TestClient under it, so a test can see what it sends."""
+    services.create_admin(conn, "علی", "مدیر", "admin", "pw-123")
+    shared = _SharedConnection(conn)
+    server = TestClient(api.create_app(lambda: shared, _drawings(tmp_path)))
+    return HttpClient(server), server
+
+
+def test_after_login_every_request_carries_the_token(seeded, tmp_path):
+    http, server = _server_with_admin(seeded, tmp_path)
+
+    user = http.login("admin", "pw-123")
+
+    # /me answers only to a valid token, so its answer proves the header was sent
+    assert server.get("/me").json() == user
+
+
+def test_wrong_password_is_a_validation_error_and_no_token_is_kept(seeded, tmp_path):
+    http, server = _server_with_admin(seeded, tmp_path)
+
+    with pytest.raises(client.ValidationError, match="رمز عبور"):
+        http.login("admin", "wrong")
+
+    assert "Authorization" not in server.headers
 
 
 # ---------------------------------------------------------------- reads
