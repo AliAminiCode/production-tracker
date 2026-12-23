@@ -21,7 +21,8 @@ How it works:
 - Role check: require_admin asks services.require_admin; a known user with the wrong
   role gets HTTP 403. So far the admin is needed to create or edit the definition
   data (workstations, operators, parts), to create an order and to read the reports
-  and the order trace.
+  and the order trace. Listing workstations, operators, parts and plan steps and
+  downloading a part's drawing need a logged-in user of any role (401 only).
 """
 
 import shutil
@@ -174,6 +175,9 @@ def create_app(
     # For `dependencies=` of the endpoints that only the admin may call.
     ADMIN_ONLY = [Depends(require_admin)]
 
+    # For the endpoints that any logged-in user may call, whatever the role.
+    LOGGED_IN = [Depends(get_current_user)]
+
     @app.exception_handler(services.PermissionDeniedError)
     async def on_permission_denied(
         _request: Request, error: services.PermissionDeniedError
@@ -212,7 +216,7 @@ def create_app(
 
     # ------------------------------------------------------------ base definitions
 
-    @app.get("/workstations")
+    @app.get("/workstations", dependencies=LOGGED_IN)
     def list_workstations(conn: Conn) -> list[services.Workstation]:
         return services.list_workstations(conn)
 
@@ -226,7 +230,7 @@ def create_app(
     ) -> None:
         services.update_workstation(conn, workstation_id, body.name)
 
-    @app.get("/operators")
+    @app.get("/operators", dependencies=LOGGED_IN)
     def list_operators(conn: Conn) -> list[services.Operator]:
         return services.list_operators(conn)
 
@@ -239,11 +243,11 @@ def create_app(
     def update_operator(operator_id: int, body: OperatorIn, conn: Conn) -> None:
         services.update_operator(conn, operator_id, body.first_name, body.last_name)
 
-    @app.get("/parts")
+    @app.get("/parts", dependencies=LOGGED_IN)
     def list_parts(conn: Conn) -> list[services.Part]:
         return services.list_parts(conn)
 
-    @app.get("/parts/{part_id}/opc-steps")
+    @app.get("/parts/{part_id}/opc-steps", dependencies=LOGGED_IN)
     def list_opc_steps(part_id: int, conn: Conn) -> list[services.OpcStep]:
         return services.list_opc_steps(conn, part_id)
 
@@ -321,7 +325,7 @@ def create_app(
         with _saved_upload(pdf) as source:
             services.update_part(conn, drawings_dir, part_id, code, name, str(source))
 
-    @app.get("/parts/{part_id}/drawing")
+    @app.get("/parts/{part_id}/drawing", dependencies=LOGGED_IN)
     def part_drawing(part_id: int, conn: Conn) -> FileResponse:
         path = services.get_part_drawing_path(conn, drawings_dir, part_id)
         return FileResponse(path, media_type="application/pdf", filename=path.name)

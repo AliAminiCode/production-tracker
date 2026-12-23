@@ -333,6 +333,7 @@ def _saved_part(local, code):
 
 def test_part_drawing_is_downloaded_under_its_name_with_its_bytes(seeded, tmp_path):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
     (_drawings(tmp_path) / "body_polisher.pdf").write_bytes(PDF_BYTES)
     part_id = _saved_part(local, "P-001")["part_id"]
 
@@ -356,6 +357,7 @@ def test_job_drawing_is_downloaded(seeded, tmp_path):
 
 def test_every_download_gets_its_own_folder(seeded, tmp_path):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
     (_drawings(tmp_path) / "body_polisher.pdf").write_bytes(PDF_BYTES)
     part_id = _saved_part(local, "P-001")["part_id"]
 
@@ -369,6 +371,7 @@ def test_every_download_gets_its_own_folder(seeded, tmp_path):
 
 def test_close_removes_the_downloaded_files(seeded, tmp_path):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
     (_drawings(tmp_path) / "body_polisher.pdf").write_bytes(PDF_BYTES)
     path = http.get_part_drawing_path(_saved_part(local, "P-001")["part_id"])
 
@@ -385,6 +388,7 @@ def test_close_without_a_download_is_harmless(seeded, tmp_path):
 
 def test_missing_drawing_file_is_a_validation_error(seeded, tmp_path):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
 
     with pytest.raises(client.ValidationError, match="پیدا نشد"):
         http.get_part_drawing_path(_saved_part(local, "P-001")["part_id"])
@@ -392,6 +396,7 @@ def test_missing_drawing_file_is_a_validation_error(seeded, tmp_path):
 
 def test_drawing_of_an_unknown_part_is_a_validation_error(seeded, tmp_path):
     http, _local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
 
     with pytest.raises(client.ValidationError, match="وجود ندارد"):
         http.get_part_drawing_path(999)

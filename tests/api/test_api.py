@@ -269,7 +269,7 @@ def test_logout_ends_only_the_token_it_was_given(seeded):
 
 
 def test_workstations_are_listed_as_json(seeded):
-    response = _client(seeded).get("/workstations")
+    response = _admin_client(seeded).get("/workstations")
 
     assert response.status_code == 200
     assert response.json() == services.list_workstations(seeded)
@@ -359,7 +359,7 @@ def test_operator_is_renamed(seeded):
 
 
 def test_parts_are_listed_as_json(seeded):
-    response = _client(seeded).get("/parts")
+    response = _admin_client(seeded).get("/parts")
 
     assert response.status_code == 200
     assert response.json() == services.list_parts(seeded)
@@ -368,7 +368,7 @@ def test_parts_are_listed_as_json(seeded):
 def test_opc_steps_of_a_part_are_listed(seeded):
     part_id = services.list_parts(seeded)[1]["part_id"]
 
-    response = _client(seeded).get(f"/parts/{part_id}/opc-steps")
+    response = _admin_client(seeded).get(f"/parts/{part_id}/opc-steps")
 
     assert response.status_code == 200
     assert response.json() == services.list_opc_steps(seeded, part_id)
@@ -422,6 +422,36 @@ def test_admin_endpoint_as_a_non_admin_is_a_403(seeded, role, method, url):
     assert response.status_code == 403
     assert "دسترسی" in response.json()["detail"]
     assert _definitions(seeded) == before
+
+
+# ---------------------------------------------------------------- logged in only
+
+LOGGED_IN_ENDPOINTS = [
+    "/workstations",
+    "/operators",
+    "/parts",
+    "/parts/1/opc-steps",
+    "/parts/1/drawing",
+]
+
+
+@pytest.mark.parametrize("url", LOGGED_IN_ENDPOINTS)
+def test_reading_definitions_without_a_token_is_a_401(seeded, url):
+    response = _client(seeded).get(url)
+
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("role", ["operator", "customer"])
+@pytest.mark.parametrize("url", LOGGED_IN_ENDPOINTS)
+def test_any_logged_in_role_may_read_definitions(seeded, tmp_path, role, url):
+    (tmp_path / "body_polisher.pdf").write_bytes(PDF_BYTES)
+    seeded.execute("UPDATE users SET role = ? WHERE user_id = 1", (role,))
+    token = services.create_session(seeded, 1)
+
+    response = _client(seeded, tmp_path).get(url, headers=_bearer(token))
+
+    assert response.status_code == 200
 
 
 # ---------------------------------------------------------------- orders
@@ -754,7 +784,7 @@ def test_saved_drawing_of_a_part_is_downloaded(seeded, tmp_path):
     (tmp_path / "body_polisher.pdf").write_bytes(PDF_BYTES)
     part_id = _part_id(seeded, "P-001")
 
-    response = _client(seeded, tmp_path).get(f"/parts/{part_id}/drawing")
+    response = _admin_client(seeded, tmp_path).get(f"/parts/{part_id}/drawing")
 
     assert response.status_code == 200
     assert response.content == PDF_BYTES
@@ -764,14 +794,14 @@ def test_saved_drawing_of_a_part_is_downloaded(seeded, tmp_path):
 def test_missing_drawing_file_of_a_part_is_a_400(seeded, tmp_path):
     part_id = _part_id(seeded, "P-001")
 
-    response = _client(seeded, tmp_path).get(f"/parts/{part_id}/drawing")
+    response = _admin_client(seeded, tmp_path).get(f"/parts/{part_id}/drawing")
 
     assert response.status_code == 400
     assert "پیدا نشد" in response.json()["detail"]
 
 
 def test_drawing_of_an_unknown_part_is_a_400(seeded, tmp_path):
-    response = _client(seeded, tmp_path).get("/parts/999/drawing")
+    response = _admin_client(seeded, tmp_path).get("/parts/999/drawing")
 
     assert response.status_code == 400
 
@@ -804,7 +834,7 @@ def test_validation_error_becomes_a_400_with_its_persian_message(seeded, monkeyp
 
     monkeypatch.setattr(services, "list_workstations", failing)
 
-    response = _client(seeded).get("/workstations")
+    response = _admin_client(seeded).get("/workstations")
 
     assert response.status_code == 400
     assert response.json() == {"detail": "پیام آزمایشی"}
