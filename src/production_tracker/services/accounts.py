@@ -1,9 +1,11 @@
-"""Login accounts: creating the users who can log in."""
+"""Login accounts: the admin and the logins of operators."""
 
 import sqlite3
+from datetime import datetime
 
 from production_tracker import db
 from production_tracker.services.common import (
+    TIME_FORMAT,
     ValidationError,
     _clean_text,
     _normalize_name,
@@ -37,3 +39,24 @@ def create_admin(
     password_hash = hash_password(password)  # rejects an empty password
     with conn:
         return db.insert_admin(conn, first, last, login, password_hash)
+
+
+def set_operator_login(
+    conn: sqlite3.Connection, operator_id: int, username: str, password: str
+) -> None:
+    """Give an operator a username and password, or replace the old ones."""
+    login = _clean_text(username)
+    if not login:
+        raise ValidationError("نام کاربری الزامی است.")
+    # list_operators holds only operators, so the admin cannot be changed here
+    if type(operator_id) is not int or not any(
+        op["user_id"] == operator_id for op in db.list_operators(conn)
+    ):
+        raise ValidationError("اپراتور انتخاب‌شده وجود ندارد.")
+    if db.username_exists(conn, login, except_user_id=operator_id):
+        raise ValidationError("این نام کاربری قبلاً ثبت شده است.")
+    password_hash = hash_password(password)  # rejects an empty password
+    # One transaction: a new password must never leave the old sessions open
+    with conn:
+        db.update_operator_login(conn, operator_id, login, password_hash)
+        db.revoke_user_sessions(conn, operator_id, datetime.now().strftime(TIME_FORMAT))

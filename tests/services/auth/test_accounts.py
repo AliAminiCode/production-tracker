@@ -1,8 +1,10 @@
-"""Tests of services.authenticate: a correct login and every way it is refused."""
+"""Tests of the login accounts: authenticate, create_admin, login and
+set_operator_login.
+"""
 
 import pytest
 
-from production_tracker import services
+from production_tracker import db, services
 
 PASSWORD = "pw-123-رمز"
 
@@ -175,3 +177,94 @@ def test_failed_login_creates_no_session(seeded):
         services.login(seeded, "reza", "wrong")
 
     assert seeded.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 0
+
+
+# ---------------------------------------------------------------- set_operator_login
+
+
+def _stored_login(conn, user_id=1):
+    row = conn.execute(
+        "SELECT username, password_hash FROM users WHERE user_id = ?", (user_id,)
+    ).fetchone()
+    return tuple(row)
+
+
+def test_operator_can_log_in_after_getting_a_login(seeded):
+    services.set_operator_login(seeded, 1, "  reza ", PASSWORD)
+
+    user = services.authenticate(seeded, "reza", PASSWORD)
+
+    assert (user["user_id"], user["role"]) == (1, "operator")
+
+
+def test_new_password_replaces_the_old_one_and_keeps_the_username(seeded):
+    services.set_operator_login(seeded, 1, "reza", PASSWORD)
+
+    services.set_operator_login(seeded, 1, "reza", "new-pw")
+
+    assert services.authenticate(seeded, "reza", "new-pw")["user_id"] == 1
+    with pytest.raises(services.ValidationError):
+        services.authenticate(seeded, "reza", PASSWORD)
+
+
+def test_new_password_ends_only_that_operators_sessions(seeded):
+    services.set_operator_login(seeded, 1, "reza", PASSWORD)
+    services.set_operator_login(seeded, 2, "maryam", PASSWORD)
+    old = services.login(seeded, "reza", PASSWORD)["token"]
+    other = services.login(seeded, "maryam", PASSWORD)["token"]
+
+    services.set_operator_login(seeded, 1, "reza", "new-pw")
+
+    with pytest.raises(services.ValidationError):
+        services.get_session_user(seeded, old)
+    assert services.get_session_user(seeded, other)["user_id"] == 2
+
+
+def test_username_of_another_user_is_rejected(seeded):
+    services.set_operator_login(seeded, 2, "maryam", PASSWORD)
+
+    with pytest.raises(services.ValidationError, match="قبلاً ثبت شده"):
+        services.set_operator_login(seeded, 1, "maryam", PASSWORD)
+
+    assert _stored_login(seeded) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("username", "password", "message"),
+    [("  ", PASSWORD, "نام کاربری"), ("reza", "", "رمز عبور")],
+)
+def test_empty_login_field_is_rejected(seeded, username, password, message):
+    with pytest.raises(services.ValidationError, match=message):
+        services.set_operator_login(seeded, 1, username, password)
+
+    assert _stored_login(seeded) == (None, None)
+
+
+@pytest.mark.parametrize("operator_id", [999, True, "1", None])
+def test_unknown_operator_cannot_get_a_login(seeded, operator_id):
+    with pytest.raises(services.ValidationError, match="وجود ندارد"):
+        services.set_operator_login(seeded, operator_id, "reza", PASSWORD)
+
+
+def test_the_admins_login_cannot_be_changed_here(seeded):
+    admin_id = _create_admin(seeded)
+
+    with pytest.raises(services.ValidationError, match="وجود ندارد"):
+        services.set_operator_login(seeded, admin_id, "other", "new-pw")
+
+    assert services.authenticate(seeded, "admin", PASSWORD)["user_id"] == admin_id
+
+
+def test_failed_session_revoke_keeps_the_old_login(seeded, monkeypatch):
+    services.set_operator_login(seeded, 1, "reza", PASSWORD)
+    before = _stored_login(seeded)
+
+    def failing(*args):
+        raise RuntimeError("simulated failure")
+
+    monkeypatch.setattr(db, "revoke_user_sessions", failing)
+
+    with pytest.raises(RuntimeError):
+        services.set_operator_login(seeded, 1, "reza2", "new-pw")
+
+    assert _stored_login(seeded) == before

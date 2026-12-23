@@ -355,6 +355,25 @@ def test_operator_is_renamed(seeded):
     assert _operator_id(seeded, "رضا", "کاظمی") == operator_id
 
 
+def test_operator_logs_in_with_the_login_the_admin_set(seeded):
+    server = _admin_client(seeded)
+    body = {"username": "reza", "password": "pw-456"}
+
+    response = server.put("/operators/1/login", json=body)
+
+    assert response.status_code == 204
+    assert server.post("/login", json=body).json()["user"]["user_id"] == 1
+
+
+def test_login_for_an_unknown_operator_is_a_400(seeded):
+    body = {"username": "reza", "password": "pw-456"}
+
+    response = _admin_client(seeded).put("/operators/999/login", json=body)
+
+    assert response.status_code == 400
+    assert "وجود ندارد" in response.json()["detail"]
+
+
 # ---------------------------------------------------------------- parts
 
 
@@ -381,6 +400,7 @@ ADMIN_ENDPOINTS = [
     ("put", "/workstations/1"),
     ("post", "/operators"),
     ("put", "/operators/1"),
+    ("put", "/operators/1/login"),
     ("post", "/parts"),
     ("put", "/parts/1"),
     ("post", "/orders"),

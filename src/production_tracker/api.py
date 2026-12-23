@@ -20,7 +20,7 @@ How it works:
   is HTTP 401 (who you are is unknown), not 400 (a business rule was broken).
 - Role check: require_admin asks services.require_admin; a known user with the wrong
   role gets HTTP 403. So far the admin is needed to create or edit the definition
-  data (workstations, operators, parts), to create an order and to read the reports
+  data (workstations, operators, parts), to set an operator's login, to create an order and to read the reports
   and the order trace. Listing workstations, operators, parts and plan steps and
   downloading a part's drawing need a logged-in user of any role (401 only).
 """
@@ -242,6 +242,10 @@ def create_app(
     @app.put("/operators/{operator_id}", status_code=204, dependencies=ADMIN_ONLY)
     def update_operator(operator_id: int, body: OperatorIn, conn: Conn) -> None:
         services.update_operator(conn, operator_id, body.first_name, body.last_name)
+
+    @app.put("/operators/{operator_id}/login", status_code=204, dependencies=ADMIN_ONLY)
+    def set_operator_login(operator_id: int, body: LoginIn, conn: Conn) -> None:
+        services.set_operator_login(conn, operator_id, body.username, body.password)
 
     @app.get("/parts", dependencies=LOGGED_IN)
     def list_parts(conn: Conn) -> list[services.Part]:

@@ -127,10 +127,28 @@ def has_admin(conn: sqlite3.Connection) -> bool:
     return row is not None
 
 
-def username_exists(conn: sqlite3.Connection, username: str) -> bool:
-    """True if any user, active or not, has this username."""
-    row = conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone()
+def username_exists(
+    conn: sqlite3.Connection, username: str, except_user_id: int | None = None
+) -> bool:
+    """True if any user, active or not, has this username (one user can be skipped)."""
+    # "IS NOT NULL" is true for every row, so None skips nobody
+    row = conn.execute(
+        "SELECT 1 FROM users WHERE username = ? AND user_id IS NOT ?",
+        (username, except_user_id),
+    ).fetchone()
     return row is not None
+
+
+def update_operator_login(
+    conn: sqlite3.Connection, operator_id: int, username: str, password_hash: str
+) -> int:
+    """Set an operator's username and password hash; return rows changed."""
+    cursor = conn.execute(
+        "UPDATE users SET username = ?, password_hash = ? "
+        "WHERE user_id = ? AND role = 'operator'",
+        (username, password_hash, operator_id),
+    )
+    return cursor.rowcount
 
 
 def insert_admin(
@@ -202,6 +220,17 @@ def revoke_session(conn: sqlite3.Connection, token_hash: str, revoked_at: str) -
         "UPDATE sessions SET revoked_at = ? "
         "WHERE token_hash = ? AND revoked_at IS NULL",
         (revoked_at, token_hash),
+    )
+    return cursor.rowcount
+
+
+def revoke_user_sessions(
+    conn: sqlite3.Connection, user_id: int, revoked_at: str
+) -> int:
+    """End every open session of one user; return rows changed."""
+    cursor = conn.execute(
+        "UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
+        (revoked_at, user_id),
     )
     return cursor.rowcount
 
