@@ -39,7 +39,11 @@ from production_tracker.services.reports import (
     get_multi_ordered_parts,
     get_order_trace,
 )
-from production_tracker.services.sessions import create_session, get_session_user
+from production_tracker.services.sessions import (
+    create_session,
+    get_session_user,
+    logout,
+)
 from production_tracker.services.shapes import (
     ActiveStep,
     AuthUser,
@@ -92,6 +96,7 @@ __all__ = [
     "list_parts",
     "list_workstations",
     "login",
+    "logout",
     "remove_orphan_drawings",
     "update_operator",
     "update_part",

@@ -103,3 +103,64 @@ def test_user_id_of_the_wrong_type_is_rejected(seeded, user_id):
         services.create_session(seeded, user_id, NOW)
 
     assert seeded.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 0
+
+
+# ---------------------------------------------------------------- logout
+
+
+def test_logged_out_token_stops_working(seeded):
+    token = _login(seeded)
+
+    services.logout(seeded, token, NOW)
+
+    with pytest.raises(services.ValidationError, match="نشست"):
+        services.get_session_user(seeded, token, NOW)
+
+
+def test_logout_stores_the_time_it_happened(seeded):
+    token = _login(seeded)
+
+    services.logout(seeded, token, NOW + timedelta(hours=1))
+
+    row = seeded.execute("SELECT revoked_at FROM sessions").fetchone()
+    assert row["revoked_at"] == "2026-12-21 10:00:00"
+
+
+def test_logging_out_twice_is_accepted_and_keeps_the_first_time(seeded):
+    token = _login(seeded)
+    services.logout(seeded, token, NOW + timedelta(hours=1))
+
+    services.logout(seeded, token, NOW + timedelta(hours=2))
+
+    row = seeded.execute("SELECT revoked_at FROM sessions").fetchone()
+    assert row["revoked_at"] == "2026-12-21 10:00:00"
+
+
+def test_logout_of_an_unknown_token_changes_nothing(seeded):
+    token = _login(seeded)
+
+    services.logout(seeded, "not-a-real-token", NOW)
+
+    assert services.get_session_user(seeded, token, NOW)["user_id"] == 1
+
+
+def test_logout_ends_only_its_own_session(seeded):
+    first = _login(seeded)
+    second = _login(seeded)
+
+    services.logout(seeded, first, NOW)
+
+    assert services.get_session_user(seeded, second, NOW)["user_id"] == 1
+    with pytest.raises(services.ValidationError):
+        services.get_session_user(seeded, first, NOW)
+
+
+@pytest.mark.parametrize("token", ["", None, 5, b"bytes"])
+def test_logout_with_an_empty_or_non_text_token_is_rejected(seeded, token):
+    _login(seeded)
+
+    with pytest.raises(services.ValidationError, match="نشست"):
+        services.logout(seeded, token, NOW)
+
+    row = seeded.execute("SELECT revoked_at FROM sessions").fetchone()
+    assert row["revoked_at"] is None

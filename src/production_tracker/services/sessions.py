@@ -58,3 +58,13 @@ def get_session_user(
         last_name=row["last_name"],
         role=row["role"],
     )
+
+
+def logout(conn: sqlite3.Connection, token: str, now: datetime | None = None) -> None:
+    """End a session at once. An unknown or already ended token is not an error."""
+    if type(token) is not str or not token:
+        raise ValidationError(SESSION_INVALID)
+    now = now or datetime.now()
+    # Logging out twice is harmless: the first revoked_at is kept (0 rows change)
+    with conn:
+        db.revoke_session(conn, _hash_token(token), now.strftime(TIME_FORMAT))

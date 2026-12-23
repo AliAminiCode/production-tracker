@@ -199,6 +199,59 @@ def test_me_with_a_revoked_token_is_a_401(seeded):
     assert _me(seeded, f"Bearer {token}").status_code == 401
 
 
+# ---------------------------------------------------------------- logout
+
+
+def _logout(conn, authorization=None):
+    headers = {} if authorization is None else {"Authorization": authorization}
+    return _client(conn).post("/logout", headers=headers)
+
+
+def test_logout_ends_the_session(seeded):
+    token = _token(seeded)
+
+    response = _logout(seeded, f"Bearer {token}")
+
+    assert response.status_code == 204
+    assert _me(seeded, f"Bearer {token}").status_code == 401
+
+
+def test_logging_out_twice_is_still_a_204(seeded):
+    token = _token(seeded)
+    _logout(seeded, f"Bearer {token}")
+
+    assert _logout(seeded, f"Bearer {token}").status_code == 204
+
+
+def test_logout_with_an_unknown_token_is_a_204_and_ends_nothing(seeded):
+    token = _token(seeded)
+
+    response = _logout(seeded, "Bearer wrong-token")
+
+    assert response.status_code == 204
+    assert _me(seeded, f"Bearer {token}").status_code == 200
+
+
+@pytest.mark.parametrize("header", [None, "abc", "Bearer", "Bearer "])
+def test_logout_without_a_usable_token_is_a_401(seeded, header):
+    _token(seeded)
+
+    response = _logout(seeded, header)
+
+    assert response.status_code == 401
+    assert "نشست" in response.json()["detail"]
+
+
+def test_logout_ends_only_the_token_it_was_given(seeded):
+    first = _token(seeded)
+    second = services.login(seeded, "admin", "pw-123")["token"]
+
+    _logout(seeded, f"Bearer {first}")
+
+    assert _me(seeded, f"Bearer {first}").status_code == 401
+    assert _me(seeded, f"Bearer {second}").status_code == 200
+
+
 # ---------------------------------------------------------------- workstations
 
 

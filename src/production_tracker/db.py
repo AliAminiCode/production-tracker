@@ -193,6 +193,19 @@ def get_session_user(conn: sqlite3.Connection, token_hash: str) -> sqlite3.Row |
     ).fetchone()
 
 
+def revoke_session(conn: sqlite3.Connection, token_hash: str, revoked_at: str) -> int:
+    """End a session; return rows changed (0 if unknown or already revoked).
+
+    The row is kept (sessions are never deleted); revoked_at makes it invalid.
+    """
+    cursor = conn.execute(
+        "UPDATE sessions SET revoked_at = ? "
+        "WHERE token_hash = ? AND revoked_at IS NULL",
+        (revoked_at, token_hash),
+    )
+    return cursor.rowcount
+
+
 def list_parts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     """Return all parts ordered by code."""
     return conn.execute("SELECT * FROM parts ORDER BY code").fetchall()

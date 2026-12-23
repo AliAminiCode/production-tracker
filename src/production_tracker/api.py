@@ -18,7 +18,7 @@ How it works:
 - Token check: get_current_user reads `Authorization: Bearer <token>` and asks
   services.get_session_user. A missing, malformed, unknown, expired or revoked token
   is HTTP 401 (who you are is unknown), not 400 (a business rule was broken). Only
-  GET /me uses it so far.
+  GET /me and POST /logout read the token so far.
 """
 
 import shutil
@@ -107,6 +107,15 @@ def _bearer_token(authorization: str | None) -> str:
     return token.strip() if scheme.lower() == "bearer" else ""
 
 
+def _unauthorized(error: services.ValidationError) -> HTTPException:
+    """The 401 answer for a token problem, with the Persian message of services."""
+    return HTTPException(
+        status_code=401,
+        detail=str(error),
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
 @contextmanager
 def _saved_upload(upload: UploadFile) -> Iterator[Path]:
     """Write an uploaded file under its original name in a temporary folder.
@@ -150,11 +159,7 @@ def create_app(
             return services.get_session_user(conn, _bearer_token(authorization))
         except services.ValidationError as error:
             # Caught here, so the general 400 handler below never sees it
-            raise HTTPException(
-                status_code=401,
-                detail=str(error),
-                headers={"WWW-Authenticate": "Bearer"},
-            ) from None
+            raise _unauthorized(error) from None
 
     # One alias for the endpoints that need a logged-in user.
     CurrentUser = Annotated[services.AuthUser, Depends(get_current_user)]
@@ -177,6 +182,17 @@ def create_app(
     @app.get("/me")
     def me(user: CurrentUser) -> services.AuthUser:
         return user
+
+    @app.post("/logout", status_code=204)
+    def logout(
+        conn: Conn, authorization: Annotated[str | None, Header()] = None
+    ) -> None:
+        # No get_current_user here: logging out with a dead token is harmless, so
+        # only a missing or empty token is refused (401)
+        try:
+            services.logout(conn, _bearer_token(authorization))
+        except services.ValidationError as error:
+            raise _unauthorized(error) from None
 
     # ------------------------------------------------------------ base definitions
 
