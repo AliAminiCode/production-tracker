@@ -22,8 +22,9 @@ How it works:
   role gets HTTP 403. So far the admin is needed to create or edit the definition
   data (workstations, operators, parts), to set an operator's login and workstations,
   to create an order and to read the reports and the order trace. Listing workstations, operators, parts and plan steps and
-  downloading a part's drawing need a logged-in user of any role (401 only). The jobs
-  of a station, a job's drawing and finishing a step also check the station: an
+  downloading a part's drawing need a logged-in user of any role (401 only).
+  An operator's workstation list holds only the allowed stations.
+  The jobs of a station, a job's drawing and finishing a step also check the station: an
   operator needs that workstation in their list and records only in their own name;
   the admin has no such limit.
 """
@@ -223,9 +224,9 @@ def create_app(
 
     # ------------------------------------------------------------ base definitions
 
-    @app.get("/workstations", dependencies=LOGGED_IN)
-    def list_workstations(conn: Conn) -> list[services.Workstation]:
-        return services.list_workstations(conn)
+    @app.get("/workstations")
+    def list_workstations(conn: Conn, user: CurrentUser) -> list[services.Workstation]:
+        return services.list_allowed_workstations(conn, user)
 
     @app.post("/workstations", status_code=201, dependencies=ADMIN_ONLY)
     def create_workstation(body: WorkstationIn, conn: Conn) -> dict[str, int]:

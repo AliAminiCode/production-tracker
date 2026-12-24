@@ -869,10 +869,10 @@ def test_drawing_of_an_unknown_job_is_a_400(seeded, tmp_path):
 
 
 def test_validation_error_becomes_a_400_with_its_persian_message(seeded, monkeypatch):
-    def failing(conn):
+    def failing(conn, user):
         raise services.ValidationError("پیام آزمایشی")
 
-    monkeypatch.setattr(services, "list_workstations", failing)
+    monkeypatch.setattr(services, "list_allowed_workstations", failing)
 
     response = _admin_client(seeded).get("/workstations")
 
@@ -975,3 +975,11 @@ def test_customer_has_no_station_access(seeded):
     response = server.get(f"/workstations/{_station_id(seeded, 'برش')}/active-steps")
 
     assert response.status_code == 403
+
+
+def test_operator_lists_only_the_allowed_workstations(seeded):
+    server = _operator_client(seeded, "برش")
+
+    response = server.get("/workstations")
+
+    assert [w["name"] for w in response.json()] == ["برش"]

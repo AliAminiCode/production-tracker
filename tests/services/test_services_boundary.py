@@ -21,6 +21,12 @@ def test_services_return_plain_dicts_with_the_declared_keys(seeded):
         (services.get_multi_ordered_parts(seeded), services.MultiOrderedPart),
         (services.get_order_trace(seeded, 1), services.TraceStep),
         (services.get_in_progress_steps(seeded), services.InProgressStep),
+        (
+            services.list_allowed_workstations(
+                seeded, services.AuthUser(user_id=1, role="admin")
+            ),
+            services.Workstation,
+        ),
     ]
 
     for rows, shape in cases:

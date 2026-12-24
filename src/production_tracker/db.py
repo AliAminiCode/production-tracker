@@ -181,6 +181,17 @@ def has_user_workstation(
     return row is not None
 
 
+def list_user_workstations(conn: sqlite3.Connection, user_id: int) -> list[sqlite3.Row]:
+    """Return the allowed workstations of one user ordered by name."""
+    return conn.execute(
+        "SELECT workstations.* FROM workstations "
+        "JOIN user_workstations "
+        "ON user_workstations.workstation_id = workstations.workstation_id "
+        "WHERE user_workstations.user_id = ? ORDER BY workstations.name",
+        (user_id,),
+    ).fetchall()
+
+
 def get_order_step_workstation_id(
     conn: sqlite3.Connection, order_step_id: int
 ) -> int | None:

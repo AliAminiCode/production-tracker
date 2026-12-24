@@ -350,3 +350,31 @@ def test_failed_insert_keeps_the_old_workstations(seeded, monkeypatch):
         services.set_operator_workstations(seeded, 1, [2])
 
     assert _allowed(seeded) == [1, 3]
+
+
+# ---------------------------------------------------------------- list_allowed_workstations
+
+
+def _user(role):
+    return services.AuthUser(user_id=1, first_name="a", last_name="b", role=role)
+
+
+def test_operator_lists_only_the_allowed_workstations_by_name(seeded):
+    services.set_operator_workstations(seeded, 1, [3, 1])
+    services.set_operator_workstations(seeded, 2, [2])
+
+    rows = services.list_allowed_workstations(seeded, _user("operator"))
+
+    everything = services.list_workstations(seeded)
+    assert rows == [w for w in everything if w["workstation_id"] in (1, 3)]
+
+
+def test_operator_without_workstations_gets_an_empty_list(seeded):
+    assert services.list_allowed_workstations(seeded, _user("operator")) == []
+
+
+@pytest.mark.parametrize("role", ["admin", "customer"])
+def test_other_roles_list_every_workstation(seeded, role):
+    rows = services.list_allowed_workstations(seeded, _user(role))
+
+    assert rows == services.list_workstations(seeded)

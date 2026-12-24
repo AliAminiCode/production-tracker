@@ -10,7 +10,7 @@ from production_tracker.services.common import (
 )
 from production_tracker.services.passwords import hash_password, verify_password
 from production_tracker.services.sessions import create_session
-from production_tracker.services.shapes import AuthUser, LoginResult
+from production_tracker.services.shapes import AuthUser, LoginResult, Workstation
 
 # One message for every failure, so it does not tell which username exists
 LOGIN_FAILED = "نام کاربری یا رمز عبور درست نیست."
@@ -48,6 +48,17 @@ def require_admin(user: AuthUser) -> None:
     """Raise unless the logged-in user is the admin."""
     if user["role"] != "admin":
         raise PermissionDeniedError(NO_ACCESS)
+
+
+def list_allowed_workstations(
+    conn: sqlite3.Connection, user: AuthUser
+) -> list[Workstation]:
+    """The workstation list of a user: an operator gets only the allowed ones."""
+    if user["role"] == "operator":
+        rows = db.list_user_workstations(conn, user["user_id"])
+    else:
+        rows = db.list_workstations(conn)
+    return [Workstation(**row) for row in rows]
 
 
 def require_station_access(

@@ -12,6 +12,7 @@ from production_tracker.services.accounts import (
 )
 from production_tracker.services.auth import (
     authenticate,
+    list_allowed_workstations,
     login,
     require_admin,
     require_own_name,
@@ -106,6 +107,7 @@ __all__ = [
     "get_session_user",
     "hash_password",
     "list_active_steps",
+    "list_allowed_workstations",
     "list_opc_steps",
     "list_operators",
     "list_orphan_drawings",
