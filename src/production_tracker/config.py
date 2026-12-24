@@ -13,6 +13,8 @@ CONFIG_ENV_VAR = "PRODUCTION_TRACKER_CONFIG"
 
 # The settings that hold a path
 PATH_KEYS = ("db_path", "drawings_dir", "assets_dir", "log_file")
+# The API server of this machine (see server.py)
+DEFAULT_SERVER_URL = "http://127.0.0.1:8000"
 
 
 def find_config_path(environ: Mapping[str, str], default: Path) -> Path:
@@ -35,6 +37,14 @@ def resolve_paths(settings: dict, base: Path) -> dict[str, Path]:
     return paths
 
 
+def read_server_url(settings: dict) -> str:
+    """Return the address of the API server; a missing setting means this machine."""
+    value = settings.get("server_url", DEFAULT_SERVER_URL)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("config.toml: 'server_url' must be a non-empty text")
+    return value.strip()
+
+
 CONFIG_PATH = find_config_path(os.environ, DEFAULT_CONFIG_PATH)
 
 with open(CONFIG_PATH, "rb") as f:
@@ -45,3 +55,4 @@ DB_PATH: Path = _paths["db_path"]
 DRAWINGS_DIR: Path = _paths["drawings_dir"]
 LOG_FILE: Path = _paths["log_file"]
 ASSETS_DIR: Path = _paths["assets_dir"]
+SERVER_URL: str = read_server_url(_settings)

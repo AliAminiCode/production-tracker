@@ -100,6 +100,20 @@ CARD_RADIUS = 13
 TABLE_RADIUS = 10  # tables, tab pills and note boxes inside a card
 FIELD_RADIUS = 7
 SIDEBAR_WIDTH = 240
+
+# Login page: a two-part card on a grid background
+LOGIN_FORM_WIDTH = 390
+LOGIN_PANEL_WIDTH = 330
+LOGIN_CARD_HEIGHT = 520  # tall enough for the error boxes
+LOGIN_CARD_RADIUS = 16
+LOGIN_PADDING = 32
+LOGIN_BUTTON_HEIGHT = 48
+LOGIN_LOGO_SIZE = 72
+LOGIN_GRID_STEP = 40
+FS_LOGIN_TITLE = 26
+FS_LOGIN_BRAND = 28
+COLOR_LOGIN_GRID = "#E3DFD7"
+COLOR_LOGIN_SHADOW = "#24000000"  # about 14% black (ARGB)
 PAGE_HEADING_SPACE = 8  # extra room above and below a page heading
 SIDEBAR_ITEM_HEIGHT = 44
 SIDEBAR_ITEM_RADIUS = 10

@@ -94,3 +94,22 @@ def test_empty_or_non_text_value_is_rejected(tmp_path, value):
 
     with pytest.raises(ValueError, match="drawings_dir"):
         config.resolve_paths(settings, tmp_path)
+
+
+# ---------------------------------------------------------------- read_server_url
+
+
+def test_missing_server_url_means_this_machine():
+    assert config.read_server_url({}) == config.DEFAULT_SERVER_URL
+
+
+def test_server_url_is_stripped():
+    settings = {"server_url": " http://127.0.0.1:9000 "}
+
+    assert config.read_server_url(settings) == "http://127.0.0.1:9000"
+
+
+@pytest.mark.parametrize("value", ["", "   ", None, 5])
+def test_empty_or_non_text_server_url_is_rejected(value):
+    with pytest.raises(ValueError, match="server_url"):
+        config.read_server_url({"server_url": value})

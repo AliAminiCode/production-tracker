@@ -1,24 +1,25 @@
 """Window shell: dark sidebar on the right (brand at its top), content area and navigation.
 
-Started by production_tracker.main(), which owns logging and the database connection:
-it calls `run_app(conn)` with the one connection used by the whole app.
+Started by production_tracker.main(), which owns logging. `run_app()` connects to the
+API server (config.SERVER_URL), so the desktop app never opens the database.
 
 How it works:
-- `main(page, conn)` builds the shell once. Clicking a sidebar item calls `show(key)`,
+- `main(page, api)` shows the login page, then builds the shell once. Clicking a sidebar item calls `show(key)`,
   which builds that page from scratch (so data is always fresh and old banners
   disappear) and puts it in the content area.
-- The pages receive `(page, api)`, where `api` is a LocalClient (see client.py).
+- The pages receive `(page, api)`, where `api` is an HttpClient (see
+  http_client.py).
   They never touch services or sqlite themselves.
 """
 
-import sqlite3
-
 import flet as ft
+import httpx2
 
 from production_tracker import config
-from production_tracker.client import LocalClient
+from production_tracker.http_client import HttpClient
 from production_tracker.ui import theme, trace
 from production_tracker.ui import widgets as w
+from production_tracker.ui.login_page import build_login_page
 from production_tracker.ui.operator_page import build_operator_page
 from production_tracker.ui.operators_page import build_operators_page
 from production_tracker.ui.orders_page import build_orders_page
@@ -106,8 +107,8 @@ def _build_brand() -> ft.Control:
     )
 
 
-def main(page: ft.Page, conn: sqlite3.Connection) -> None:
-    """Configure the window and build the shell."""
+def main(page: ft.Page, api: HttpClient) -> None:
+    """Configure the window and show the login page."""
     page.title = "ردیابی تولید"
     page.bgcolor = theme.COLOR_APP_BG
     page.padding = 0
@@ -121,7 +122,16 @@ def main(page: ft.Page, conn: sqlite3.Connection) -> None:
     page.window.min_height = 700
     page.window.icon = str(config.ASSETS_DIR / "app_icon.ico")
 
-    api = LocalClient(conn, config.DRAWINGS_DIR)
+    def on_login(_user: dict) -> None:
+        page.controls.clear()
+        _build_shell(page, api)
+        page.update()
+
+    page.add(build_login_page(page, api, on_login))
+
+
+def _build_shell(page: ft.Page, api: HttpClient) -> None:
+    """Add the sidebar and the content area, and open the first page."""
     content = ft.Container(expand=True, bgcolor=theme.COLOR_APP_BG, padding=24)
     nav_boxes: dict[str, tuple[ft.Container, ft.Icon, ft.Text, ft.Container]] = {}
 
@@ -209,11 +219,16 @@ def main(page: ft.Page, conn: sqlite3.Connection) -> None:
     show("operator")
 
 
-def run_app(conn: sqlite3.Connection) -> None:
-    """Open the Flet window; logging and the connection are managed by the caller."""
-    trace.ok("APP.START", "starting Flet window")
+def run_app() -> None:
+    """Open the Flet window; logging is set up by the caller."""
+    trace.ok("APP.START", f"starting Flet window, server {config.SERVER_URL}")
+    with httpx2.Client(base_url=config.SERVER_URL) as http:
+        api = HttpClient(http)
 
-    def start(page: ft.Page) -> None:
-        main(page, conn)
+        def start(page: ft.Page) -> None:
+            main(page, api)
 
-    ft.run(start, assets_dir=str(config.ASSETS_DIR))
+        try:
+            ft.run(start, assets_dir=str(config.ASSETS_DIR))
+        finally:
+            api.close()  # removes the downloaded drawings

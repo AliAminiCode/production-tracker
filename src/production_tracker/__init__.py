@@ -3,7 +3,7 @@
 import logging
 import sqlite3
 
-from production_tracker import config, db, services
+from production_tracker import config, services
 
 logger = logging.getLogger(__name__)
 
@@ -37,12 +37,7 @@ def clean_unused_drawings(conn: sqlite3.Connection) -> None:
 def main() -> None:
     setup_logging()
     logger.info("Application started")
-    conn = db.connect(config.DB_PATH)
-    try:
-        clean_unused_drawings(conn)
-        # Imported here so the UI package is only loaded when the app really starts
-        from production_tracker.ui.app import run_app
+    # Imported here so the UI package is only loaded when the app really starts
+    from production_tracker.ui.app import run_app
 
-        run_app(conn)
-    finally:
-        conn.close()
+    run_app()
