@@ -168,12 +168,16 @@ def _check_output_qty(raw: str | None, input_qty: int) -> tuple[int | None, str 
 
 
 def _completion_message(api, job) -> str:
-    """Build the success text: which steps were unlocked, or that the order is done."""
-    rows = api.get_order_trace(job["order_id"])
+    """Build the success text; name unlocked steps if the trace is readable."""
     base = (
         f"مرحله‌ی {w.to_persian_digits(job['step_no'])} از سفارش "
         f"{w.to_persian_digits(job['order_id'])} ثبت شد."
     )
+    try:
+        rows = api.get_order_trace(job["order_id"])
+    except ValidationError:
+        # The trace is admin only; the step is already saved, so confirm just that
+        return base
     if all(row["status"] == "done" for row in rows):
         return f"{base} همه‌ی مرحله‌ها تمام شد و سفارش در گزارش‌ها آمد."
     # Steps now active whose parent is the step just finished were unlocked by it
@@ -255,7 +259,10 @@ def build_operator_page(page: ft.Page, api) -> ft.Control:
         return w.page_column(
             [
                 page_head,
-                w.empty_state("ایستگاهی تعریف نشده است", "ابتدا seed را اجرا کنید."),
+                w.empty_state(
+                    "ایستگاهی در دسترس شما نیست",
+                    "تعریف یا تعیین ایستگاه با مدیر سیستم است.",
+                ),
             ]
         )
 
