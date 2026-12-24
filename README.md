@@ -15,6 +15,7 @@ A desktop app for tracking the production of machine parts, from order to comple
 - **Scrap tracking**: scrap of a step is `input - output`, stored implicitly and shown per step.
 - **Three reports**: completed orders (with the step-by-step trace, a visual step tree and delivered quantity), frequently ordered parts and orders in progress.
 - **Definition data**: add and edit workstations, operators and parts. A new part is saved together with its process plan, built as an interactive draft tree, and its PDF drawing is copied into `drawings/`. Editing a part can replace its drawing with another PDF. Nothing can be deleted, and a saved plan cannot be edited.
+- **Users and access (HTTP API)**: login with session tokens, an admin role and operator roles; an operator works only at the workstations the admin allowed.
 - **Drawings folder cleanup**: `drawings/` is managed by the app. At start, PDFs in it that no part uses are removed.
 - **Transactional logic**: finishing a step, unlocking its children and closing the order happen in one database transaction.
 - **HTTP API**: the same core served with FastAPI, with interactive Swagger docs.
@@ -81,7 +82,22 @@ uv run production-tracker
 uv run production-tracker-api
 ```
 
-Interactive docs (Swagger) are at `http://127.0.0.1:8000/docs`. The API has no login yet, so the server listens on this machine only. Requests write to the same database as the app.
+Interactive docs (Swagger) are at `http://127.0.0.1:8000/docs`. The server listens on this machine only, and requests write to the same database as the app.
+
+Create the single admin once, on the machine that holds the database:
+
+```bash
+uv run python -m production_tracker.admin
+```
+
+`POST /login` returns a token, sent as `Authorization: Bearer <token>`; a session lasts 12 hours and `POST /logout` ends it.
+
+| Who | May |
+|---|---|
+| Admin | Everything: definition data, operator logins and allowed workstations, orders, reports, and recording a job for any operator |
+| Operator | Read the definition data; see, open the drawing of and finish jobs only at allowed workstations, only in their own name |
+
+The desktop app calls the core directly and has no login yet.
 
 ### The drawings folder
 
@@ -106,13 +122,13 @@ flowchart LR
 - **`ui/`** handles display and input only. It talks to a client object and never imports `services` or `db`.
 - **`client.py`** is the one door between the UI and the core. `LocalClient` calls `services` in the same process and holds the database connection and the drawings folder, so pages never see them. Each method has the name and parameters of its `services` function.
 - **`api.py`** exposes the core over HTTP. Each request gets its own database connection, and a `ValidationError` becomes HTTP 400. It holds no business rule and no SQL.
-- **`http_client.py`** has the methods of `LocalClient` over HTTP, so the pages can later switch to it. The desktop app does not use it yet.
-- **`services/`** validates input, raises `ValidationError` with a Persian message, and owns the transactions (`with conn:`), including the drawing copy of `create_part_with_plan` and `update_part`. It also finds and removes unused drawing files, and holds password hashing, the login check and sessions (not yet exposed by the API or the UI). It returns plain `dict` rows declared as `TypedDict`s, so callers never depend on `sqlite3.Row`.
+- **`http_client.py`** has the methods of `LocalClient` over HTTP, plus `login`, `logout` and `close`, so the pages can later switch to it. HTTP 400, 401 and 403 become `ValidationError`, `SessionError` and `PermissionDeniedError`. The desktop app does not use it yet.
+- **`services/`** validates input, raises `ValidationError` with a Persian message, and owns the transactions (`with conn:`), including the drawing copy of `create_part_with_plan` and `update_part`. It also finds and removes unused drawing files, and holds password hashing, the login check, sessions and the access rules used by the API. It returns plain `dict` rows declared as `TypedDict`s, so callers never depend on `sqlite3.Row`.
 - **`db.py`** holds every query. Queries are parameterized and `PRAGMA foreign_keys = ON` is set on every connection.
 
 ### Data model
 
-Seven tables. `opc_steps` is the fixed plan of a part; `order_steps` is the execution of that plan for one order. `users` holds the people and `sessions` their logins.
+Eight tables. `opc_steps` is the fixed plan of a part; `order_steps` is the execution of that plan for one order. `users` holds the people, `sessions` their logins and `user_workstations` the workstations each operator is allowed to use.
 
 ```mermaid
 erDiagram
@@ -124,6 +140,8 @@ erDiagram
     opc_steps ||--o{ order_steps : "instance of"
     users ||--o{ order_steps : "performs"
     users ||--o{ sessions : "logs in"
+    users ||--o{ user_workstations : "allowed at"
+    workstations ||--o{ user_workstations : "allows"
 
     production_orders {
         int order_id PK
@@ -151,7 +169,7 @@ Key constraints: one root step per part (partial unique index), a `done` step mu
 - **The active check lives inside the `UPDATE`.** `WHERE status = 'active'` plus a `rowcount` check makes double submits impossible.
 - **A part and its plan are saved together.** One transaction writes the part and all its steps, then copies the PDF last; a failed copy rolls everything back, so a part without a plan cannot appear.
 - **The app owns the drawings folder.** It is flat and every PDF in it belongs to a part, so unused files are cleaned at start. The old file of a replaced drawing becomes unused and is removed at the next start; nothing is ever renamed or overwritten.
-- **No delete, no plan editing.** Definition data is referenced by orders (`ON DELETE RESTRICT`), so deleting would break history. Editing a saved plan would break existing orders; plan versioning is the proper fix and is out of scope.
+- **No delete, no plan editing.** Definition data is referenced by orders (`ON DELETE RESTRICT`), so deleting would break history. Editing a saved plan would break existing orders; plan versioning is the proper fix and is out of scope. The one row delete replaces an operator's allowed workstations: those rows are current permissions, not history.
 - **The UI talks to a client, not to the core.** Pages call `LocalClient` methods that mirror the `services` functions, so the core can later be reached over a network without rewriting the pages.
 - **No ORM.** There are few tables and the SQL and transactions stay explicit and easy to explain.
 
@@ -167,7 +185,8 @@ production-tracker/
 │  ├─ __init__.py      # entry point, logging setup and drawings cleanup at start
 │  ├─ config.py        # reads config.toml and builds paths
 │  ├─ db.py            # connection and all SQL
-│  ├─ services/        # business rules, transactions, drawings, passwords, sessions
+│  ├─ services/        # business rules, transactions, drawings, accounts, sessions, access
+│  ├─ admin.py         # command line: creates the admin
 │  ├─ client.py        # the one door between the UI and the core (LocalClient)
 │  ├─ api.py           # HTTP API (FastAPI), a thin layer over services
 │  ├─ server.py        # runs the API with uvicorn on 127.0.0.1
@@ -196,7 +215,7 @@ production-tracker/
 
 ## Testing
 
-`pytest` runs against an in-memory database created from `schema.sql`. It covers the schema constraints, order creation, finishing a step (validation, unlocking children, filling `completed_at`, rollback on failure), both reports, the in-progress orders, the step trace, password hashing, login and sessions, the HTTP API, its server runner and `HttpClient`, adding and editing workstations, operators and parts, the process plan rules, saving a part with its plan and drawing and replacing a drawing (including rollback), the cleanup of unused drawing files, the seed data, the client layer, the configuration paths, the tree layout and rendering, and the UI display helpers (digits, typed input, list search, Jalali time display, plan draft).
+`pytest` runs against an in-memory database created from `schema.sql`. It covers the schema constraints, order creation, finishing a step (validation, unlocking children, filling `completed_at`, rollback on failure), both reports, the in-progress orders, the step trace, password hashing, login, sessions and access rules, the HTTP API, its server runner and `HttpClient`, adding and editing workstations, operators and parts, the process plan rules, saving a part with its plan and drawing and replacing a drawing (including rollback), the cleanup of unused drawing files, the seed data, the client layer, the configuration paths, the tree layout and rendering, and the UI display helpers (digits, typed input, list search, Jalali time display, plan draft).
 
 ```bash
 uv run pytest
@@ -206,6 +225,9 @@ uv run ruff format --check .
 
 For the shape of the test suite, its fixtures and conventions, see the [test guide](tests/README.md).
 
-## Not included yet
+## Roadmap
 
-Login and role checks in the app and the API, deleting data, editing a saved process plan or an order, and Excel/PDF export.
+- Desktop app on top of the HTTP API, with login
+- Docker image and a launcher for server and app
+- Admin and user CLI, with Persian and English error messages
+- An assistant agent that works through the same business rules

@@ -13,8 +13,10 @@
 - **سفارش تولید**: با انتخاب قطعه و تعداد، برای هر مرحله‌ی روند یک کار ساخته می‌شود. فقط مرحله‌ی ریشه فعال شروع می‌شود و بقیه قفل‌اند.
 - **فرم اپراتور**: انتخاب ایستگاه، دیدن کارهای فعال آن، باز کردن نقشه‌ی PDF قطعه و ثبت تعداد خروجی، زمان شروع، زمان پایان و اپراتور. تعداد ورودی تایپ نمی‌شود: برابر خروجی مرحله‌ی والد است (برای مرحله‌ی ریشه، تعداد سفارش).
 - **پیگیری ضایعات**: ضایعات هر مرحله برابر `ورودی - خروجی` است؛ جدا ذخیره نمی‌شود و برای هر مرحله نمایش داده می‌شود.
-- **دو گزارش**: سفارش‌های تکمیل‌شده (با جزئیات مرحله‌به‌مرحله، نمای درختی و تعداد تحویل‌شده) و قطعات پرسفارش.
+- **سه گزارش**: سفارش‌های تکمیل‌شده (با جزئیات مرحله‌به‌مرحله، نمای درختی و تعداد تحویل‌شده)، قطعات پرسفارش و سفارش‌های در جریان.
 - **داده‌ی تعریفی**: افزودن و ویرایش ایستگاه، اپراتور و قطعه. قطعه‌ی تازه همراه روند تولیدش (با درخت تعاملی پیش‌نویس) ذخیره می‌شود و فایل PDF آن به `drawings/` کپی می‌شود. در ویرایش قطعه می‌شود نقشه را با PDF دیگری جایگزین کرد. هیچ چیز حذف نمی‌شود و روند ذخیره‌شده ویرایش نمی‌شود.
+- **کاربران و دسترسی (HTTP API)**: ورود با توکن نشست و نقش‌های admin و اپراتور؛ اپراتور فقط در ایستگاه‌هایی کار می‌کند که admin اجازه داده است.
+- **HTTP API**: همان هسته با FastAPI و مستندات تعاملی Swagger.
 - **پاکسازی پوشه‌ی نقشه‌ها**: پوشه‌ی `drawings/` را خود برنامه مدیریت می‌کند. هنگام شروع، PDFهایی که هیچ قطعه‌ای استفاده نمی‌کند پاک می‌شوند.
 - **منطق تراکنشی**: پایان یک مرحله، باز شدن مرحله‌های بعدی و بستن سفارش در یک تراکنش دیتابیس انجام می‌شود.
 - **سبک و ساده**: `sqlite3` کتابخانه‌ی استاندارد بدون ORM، و `flet` برای رابط کاربری.
@@ -80,7 +82,22 @@ uv run production-tracker
 uv run production-tracker-api
 ```
 
-مستندات تعاملی (Swagger) در `http://127.0.0.1:8000/docs` است. API هنوز ورود ندارد، پس سرور فقط روی همین کامپیوتر گوش می‌دهد. درخواست‌ها روی همان دیتابیس برنامه می‌نویسند.
+مستندات تعاملی (Swagger) در `http://127.0.0.1:8000/docs` است. سرور فقط روی همین کامپیوتر گوش می‌دهد و درخواست‌ها روی همان دیتابیس برنامه می‌نویسند.
+
+تنها admin را یک بار روی همان کامپیوتری که دیتابیس دارد بسازید:
+
+```bash
+uv run python -m production_tracker.admin
+```
+
+`POST /login` یک توکن می‌دهد که با هدر `Authorization: Bearer <token>` فرستاده می‌شود؛ نشست ۱۲ ساعت اعتبار دارد و `POST /logout` آن را پایان می‌دهد.
+
+| کاربر | مجاز است |
+|---|---|
+| admin | همه‌چیز: داده‌ی تعریفی، ورود و ایستگاه‌های اپراتورها، ثبت سفارش، گزارش‌ها و ثبت کار به نام هر اپراتور |
+| اپراتور | خواندن داده‌ی تعریفی؛ دیدن، باز کردن نقشه و پایان کارها فقط در ایستگاه‌های مجاز و فقط به نام خودش |
+
+برنامه‌ی دسکتاپ هسته را مستقیم صدا می‌زند و هنوز ورود ندارد.
 
 ### پوشه‌ی نقشه‌ها
 
@@ -95,19 +112,22 @@ uv run production-tracker-api
 ```mermaid
 flowchart LR
     ui["ui/ (Flet pages)"] --> client["client.py<br/>LocalClient"]
-    client --> services["services.py<br/>rules and transactions"]
+    client --> services["services/<br/>rules and transactions"]
+    http["http_client.py<br/>HttpClient"] --> api["api.py<br/>FastAPI"]
+    api --> services
     services --> db["db.py<br/>all SQL"]
     db --> sqlite[("SQLite")]
 ```
 
 - **`ui/`** فقط نمایش و ورودی را انجام می‌دهد. با یک شیء client کار می‌کند و هرگز `services` یا `db` را import نمی‌کند.
 - **`client.py`** تنها درگاه بین UI و هسته است. `LocalClient` در همان پردازش `services` را صدا می‌زند و اتصال دیتابیس و پوشه‌ی نقشه‌ها را نگه می‌دارد، پس صفحه‌ها آن‌ها را نمی‌بینند. هر متد نام و پارامترهای تابع `services` خودش را دارد. بعداً می‌شود یک client شبکه‌ای جایش گذاشت، بدون اینکه صفحه‌ها عوض شوند.
-- **`services.py`** ورودی را اعتبارسنجی می‌کند، خطای `ValidationError` را با پیام فارسی می‌دهد و تراکنش‌ها (`with conn:`) را مدیریت می‌کند، از جمله کپی نقشه در `create_part_with_plan` و `update_part`. فایل‌های نقشه‌ی بی‌صاحب را هم پیدا و حذف می‌کند. ردیف‌ها را به‌صورت `dict` ساده (با `TypedDict` اعلام‌شده) برمی‌گرداند، پس UI هرگز به `sqlite3.Row` وابسته نیست.
+- **`services/`** ورودی را اعتبارسنجی می‌کند، خطای `ValidationError` را با پیام فارسی می‌دهد و تراکنش‌ها (`with conn:`) را مدیریت می‌کند، از جمله کپی نقشه در `create_part_with_plan` و `update_part`. فایل‌های نقشه‌ی بی‌صاحب را هم پیدا و حذف می‌کند. ردیف‌ها را به‌صورت `dict` ساده (با `TypedDict` اعلام‌شده) برمی‌گرداند، پس UI هرگز به `sqlite3.Row` وابسته نیست. رمزها، نشست‌ها و قواعد دسترسی هم اینجاست.
+- **`api.py`** هسته را روی HTTP می‌دهد (هر درخواست اتصال خودش را دارد) و **`http_client.py`** متدهای `LocalClient` را روی HTTP دارد؛ برنامه‌ی دسکتاپ هنوز از آن استفاده نمی‌کند.
 - **`db.py`** همه‌ی کوئری‌ها را دارد. کوئری‌ها پارامتری‌اند و `PRAGMA foreign_keys = ON` روی هر اتصال فعال می‌شود.
 
 ### مدل داده
 
-هفت جدول. `users` کاربران و `sessions` نشست‌های ورود را نگه می‌دارد. `opc_steps` روند ثابت یک قطعه است و `order_steps` اجرای آن روند برای یک سفارش.
+هشت جدول. `users` کاربران، `sessions` نشست‌های ورود و `user_workstations` ایستگاه‌های مجاز هر اپراتور را نگه می‌دارد. `opc_steps` روند ثابت یک قطعه است و `order_steps` اجرای آن روند برای یک سفارش.
 
 ```mermaid
 erDiagram
@@ -119,6 +139,8 @@ erDiagram
     opc_steps ||--o{ order_steps : "instance of"
     users ||--o{ order_steps : "performs"
     users ||--o{ sessions : "logs in"
+    users ||--o{ user_workstations : "allowed at"
+    workstations ||--o{ user_workstations : "allows"
 
     production_orders {
         int order_id PK
@@ -162,15 +184,19 @@ production-tracker/
 │  ├─ __init__.py      # entry point, logging setup and drawings cleanup at start
 │  ├─ config.py        # reads config.toml and builds paths
 │  ├─ db.py            # connection and all SQL
-│  ├─ services.py      # business rules, transactions, drawings cleanup
+│  ├─ services/        # business rules, transactions, drawings, accounts, sessions, access
+│  ├─ admin.py         # command line: creates the admin
 │  ├─ client.py        # the one door between the UI and the core (LocalClient)
+│  ├─ api.py           # HTTP API (FastAPI), a thin layer over services
+│  ├─ server.py        # runs the API with uvicorn on 127.0.0.1
+│  ├─ http_client.py   # HttpClient: the LocalClient methods over HTTP
 │  ├─ schema.sql       # tables, constraints, indexes
 │  ├─ seed.py          # creates the database with sample data
 │  └─ ui/              # Flet pages
 │     ├─ app.py               # window shell and sidebar
 │     ├─ operator_page.py     # pick a job and record its result
 │     ├─ orders_page.py       # create a production order
-│     ├─ reports_page.py      # completed orders, trace, frequent parts
+│     ├─ reports_page.py      # completed orders, trace, frequent parts, in progress
 │     ├─ workstations_page.py # list, add and rename workstations
 │     ├─ operators_page.py    # list, add and edit operators
 │     ├─ parts_page.py        # list parts, add one with its plan, edit its details
@@ -188,7 +214,7 @@ production-tracker/
 
 ## تست
 
-`pytest` روی یک دیتابیس در حافظه که از `schema.sql` ساخته می‌شود اجرا می‌شود. قیدهای اسکیما، ثبت سفارش، پایان مرحله (اعتبارسنجی، باز شدن فرزندها، پر شدن `completed_at`، rollback در خطا)، هر دو گزارش، روند مرحله‌ها، افزودن و ویرایش ایستگاه، اپراتور و قطعه، قواعد روند تولید، ذخیره‌ی قطعه با روند و نقشه و جایگزینی نقشه (همراه rollback)، پاکسازی فایل‌های نقشه‌ی بی‌صاحب، داده‌ی seed، لایه‌ی client، مسیرهای پیکربندی، چیدمان و رندر درخت و کمک‌های نمایش UI (ارقام، ورودی تایپ‌شده، جستجوی فهرست، نمایش شمسی زمان، پیش‌نویس روند) را پوشش می‌دهد.
+`pytest` روی یک دیتابیس در حافظه که از `schema.sql` ساخته می‌شود اجرا می‌شود. قیدهای اسکیما، ثبت سفارش، پایان مرحله (اعتبارسنجی، باز شدن فرزندها، پر شدن `completed_at`، rollback در خطا)، گزارش‌ها، رمز، ورود، نشست و دسترسی، HTTP API و `HttpClient`، روند مرحله‌ها، افزودن و ویرایش ایستگاه، اپراتور و قطعه، قواعد روند تولید، ذخیره‌ی قطعه با روند و نقشه و جایگزینی نقشه (همراه rollback)، پاکسازی فایل‌های نقشه‌ی بی‌صاحب، داده‌ی seed، لایه‌ی client، مسیرهای پیکربندی، چیدمان و رندر درخت و کمک‌های نمایش UI (ارقام، ورودی تایپ‌شده، جستجوی فهرست، نمایش شمسی زمان، پیش‌نویس روند) را پوشش می‌دهد.
 
 ```bash
 uv run pytest
@@ -198,6 +224,9 @@ uv run ruff format --check .
 
 برای ساختار مجموعه‌ی تست، fixtureها و قراردادهای نوشتن تست، [راهنمای تست](tests/README.md) را ببینید (فقط انگلیسی).
 
-## فعلاً شامل نیست
+## نقشه‌ی راه
 
-ورود به سیستم و نقش‌ها، حذف داده، ویرایش روند ذخیره‌شده یا سفارش، و خروجی Excel/PDF.
+- برنامه‌ی دسکتاپ روی HTTP API، همراه با ورود
+- Docker و launcher برای اجرای سرور و برنامه
+- Admin و User CLI با پیام‌های خطای فارسی و انگلیسی
+- ایجنتی که با همان قواعد بیزینس کار می‌کند

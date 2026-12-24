@@ -4,7 +4,8 @@ import uvicorn
 
 from production_tracker import api, config, db, setup_logging
 
-# Localhost only: the API has no authentication yet
+# Localhost only: the API has a login, but plain HTTP would send passwords and tokens
+# unencrypted. Opening it to a network needs TLS or a reverse proxy first.
 HOST = "127.0.0.1"
 PORT = 8000
 
