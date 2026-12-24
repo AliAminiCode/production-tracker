@@ -22,7 +22,10 @@ How it works:
   role gets HTTP 403. So far the admin is needed to create or edit the definition
   data (workstations, operators, parts), to set an operator's login and workstations,
   to create an order and to read the reports and the order trace. Listing workstations, operators, parts and plan steps and
-  downloading a part's drawing need a logged-in user of any role (401 only).
+  downloading a part's drawing need a logged-in user of any role (401 only). The jobs
+  of a station, a job's drawing and finishing a step also check the station: an
+  operator needs that workstation in their list and records only in their own name;
+  the admin has no such limit.
 """
 
 import shutil
@@ -279,11 +282,18 @@ def create_app(
         return {"order_id": order_id}
 
     @app.get("/workstations/{workstation_id}/active-steps")
-    def list_active_steps(workstation_id: int, conn: Conn) -> list[services.ActiveStep]:
+    def list_active_steps(
+        workstation_id: int, conn: Conn, user: CurrentUser
+    ) -> list[services.ActiveStep]:
+        services.require_station_access(conn, user, workstation_id)
         return services.list_active_steps(conn, workstation_id)
 
     @app.post("/order-steps/{order_step_id}/complete", status_code=204)
-    def complete_step(order_step_id: int, body: CompleteStepIn, conn: Conn) -> None:
+    def complete_step(
+        order_step_id: int, body: CompleteStepIn, conn: Conn, user: CurrentUser
+    ) -> None:
+        services.require_step_access(conn, user, order_step_id)
+        services.require_own_name(user, body.operator_id)
         services.complete_step(
             conn,
             order_step_id,
@@ -349,7 +359,10 @@ def create_app(
         return FileResponse(path, media_type="application/pdf", filename=path.name)
 
     @app.get("/order-steps/{order_step_id}/drawing")
-    def order_step_drawing(order_step_id: int, conn: Conn) -> FileResponse:
+    def order_step_drawing(
+        order_step_id: int, conn: Conn, user: CurrentUser
+    ) -> FileResponse:
+        services.require_step_access(conn, user, order_step_id)
         path = services.get_drawing_path(conn, drawings_dir, order_step_id)
         return FileResponse(path, media_type="application/pdf", filename=path.name)
 

@@ -345,6 +345,7 @@ def test_part_drawing_is_downloaded_under_its_name_with_its_bytes(seeded, tmp_pa
 
 def test_job_drawing_is_downloaded(seeded, tmp_path):
     http, local = _clients(seeded, tmp_path)
+    _login_admin(seeded, http)
     (_drawings(tmp_path) / "body_polisher.pdf").write_bytes(PDF_BYTES)
     order_id = local.create_order(local.list_parts()[0]["part_id"], 5, ORDERED_AT)
     job = _job_of(local, order_id)

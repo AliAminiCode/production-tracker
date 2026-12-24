@@ -1,4 +1,4 @@
-"""Login: check a username and a password, then start a session."""
+"""Login and access: check a password, start a session, check what a user may do."""
 
 import sqlite3
 
@@ -16,6 +16,8 @@ from production_tracker.services.shapes import AuthUser, LoginResult
 LOGIN_FAILED = "نام کاربری یا رمز عبور درست نیست."
 # Checked when the user is unknown, so that case takes as long as a wrong password
 _DUMMY_HASH = hash_password("no-user-has-this-hash")
+# For a wrong role and for a station that is not allowed
+NO_ACCESS = "شما به این بخش دسترسی ندارید."
 
 
 def authenticate(conn: sqlite3.Connection, username: str, password: str) -> AuthUser:
@@ -45,4 +47,33 @@ def login(conn: sqlite3.Connection, username: str, password: str) -> LoginResult
 def require_admin(user: AuthUser) -> None:
     """Raise unless the logged-in user is the admin."""
     if user["role"] != "admin":
-        raise PermissionDeniedError("شما به این بخش دسترسی ندارید.")
+        raise PermissionDeniedError(NO_ACCESS)
+
+
+def require_station_access(
+    conn: sqlite3.Connection, user: AuthUser, workstation_id: int
+) -> None:
+    """Let the admin use every station and an operator only the allowed ones."""
+    if user["role"] == "admin":
+        return
+    if user["role"] != "operator" or not db.has_user_workstation(
+        conn, user["user_id"], workstation_id
+    ):
+        raise PermissionDeniedError(NO_ACCESS)
+
+
+def require_step_access(
+    conn: sqlite3.Connection, user: AuthUser, order_step_id: int
+) -> None:
+    """The station rule for one job: its station decides who may use it."""
+    workstation_id = db.get_order_step_workstation_id(conn, order_step_id)
+    if workstation_id is None:
+        raise ValidationError("کار انتخاب‌شده وجود ندارد.")
+    require_station_access(conn, user, workstation_id)
+
+
+def require_own_name(user: AuthUser, operator_id: int | None) -> None:
+    """An operator records only in their own name; the admin may name any operator."""
+    # A missing operator is left to complete_step, which has its own message
+    if user["role"] != "admin" and operator_id not in (None, user["user_id"]):
+        raise PermissionDeniedError("فقط می‌توانید به نام خودتان ثبت کنید.")

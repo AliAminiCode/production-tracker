@@ -170,6 +170,30 @@ def insert_user_workstation(
     )
 
 
+def has_user_workstation(
+    conn: sqlite3.Connection, user_id: int, workstation_id: int
+) -> bool:
+    """True if this user is allowed to work at this workstation."""
+    row = conn.execute(
+        "SELECT 1 FROM user_workstations WHERE user_id = ? AND workstation_id = ?",
+        (user_id, workstation_id),
+    ).fetchone()
+    return row is not None
+
+
+def get_order_step_workstation_id(
+    conn: sqlite3.Connection, order_step_id: int
+) -> int | None:
+    """Return the workstation of an order step, or None if the step does not exist."""
+    row = conn.execute(
+        "SELECT opc_steps.workstation_id FROM order_steps "
+        "JOIN opc_steps ON opc_steps.step_id = order_steps.step_id "
+        "WHERE order_steps.order_step_id = ?",
+        (order_step_id,),
+    ).fetchone()
+    return row["workstation_id"] if row else None
+
+
 def insert_admin(
     conn: sqlite3.Connection,
     first_name: str,

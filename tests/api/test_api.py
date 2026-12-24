@@ -559,7 +559,7 @@ def test_active_steps_of_a_station_are_listed(seeded):
     services.create_order(seeded, _part_id(seeded, "P-001"), 5, ORDERED_AT)
     station_id = _station_id(seeded, "برش")
 
-    response = _client(seeded).get(f"/workstations/{station_id}/active-steps")
+    response = _admin_client(seeded).get(f"/workstations/{station_id}/active-steps")
 
     assert response.status_code == 200
     assert response.json() == services.list_active_steps(seeded, station_id)
@@ -573,7 +573,7 @@ def test_finishing_a_step_unlocks_the_next_station(seeded):
     order_id = services.create_order(seeded, _part_id(seeded, "P-001"), 5, ORDERED_AT)
     job = _first_job(seeded, order_id)
 
-    response = _client(seeded).post(
+    response = _admin_client(seeded).post(
         f"/order-steps/{job['order_step_id']}/complete",
         json=_complete_body(seeded, job, output_qty=4),
     )
@@ -587,7 +587,7 @@ def test_wrong_input_quantity_is_a_400_and_the_step_stays_active(seeded):
     order_id = services.create_order(seeded, _part_id(seeded, "P-001"), 5, ORDERED_AT)
     job = _first_job(seeded, order_id)
 
-    response = _client(seeded).post(
+    response = _admin_client(seeded).post(
         f"/order-steps/{job['order_step_id']}/complete",
         json=_complete_body(seeded, job, input_qty=4),
     )
@@ -600,7 +600,7 @@ def test_missing_operator_is_a_400_with_the_persian_message(seeded):
     order_id = services.create_order(seeded, _part_id(seeded, "P-001"), 5, ORDERED_AT)
     job = _first_job(seeded, order_id)
 
-    response = _client(seeded).post(
+    response = _admin_client(seeded).post(
         f"/order-steps/{job['order_step_id']}/complete",
         json=_complete_body(seeded, job, operator_id=None),
     )
@@ -612,7 +612,7 @@ def test_missing_operator_is_a_400_with_the_persian_message(seeded):
 def test_finishing_an_unknown_step_is_a_400(seeded):
     job = {"expected_input_qty": 5}
 
-    response = _client(seeded).post(
+    response = _admin_client(seeded).post(
         "/order-steps/999/complete", json=_complete_body(seeded, job)
     )
 
@@ -624,12 +624,10 @@ def test_quantity_as_text_or_boolean_is_refused_with_422(seeded):
     job = _first_job(seeded, order_id)
     url = f"/order-steps/{job['order_step_id']}/complete"
 
-    as_text = _client(seeded).post(
-        url, json=_complete_body(seeded, job, output_qty="4")
-    )
-    as_bool = _client(seeded).post(
-        url, json=_complete_body(seeded, job, output_qty=True)
-    )
+    client = _admin_client(seeded)
+
+    as_text = client.post(url, json=_complete_body(seeded, job, output_qty="4"))
+    as_bool = client.post(url, json=_complete_body(seeded, job, output_qty=True))
 
     assert (as_text.status_code, as_bool.status_code) == (422, 422)
     assert _first_job(seeded, order_id)["order_step_id"] == job["order_step_id"]
@@ -853,7 +851,7 @@ def test_drawing_of_a_job_is_downloaded(seeded, tmp_path):
     order_id = services.create_order(seeded, _part_id(seeded, "P-001"), 5, ORDERED_AT)
     job = _first_job(seeded, order_id)
 
-    response = _client(seeded, tmp_path).get(
+    response = _admin_client(seeded, tmp_path).get(
         f"/order-steps/{job['order_step_id']}/drawing"
     )
 
@@ -862,7 +860,7 @@ def test_drawing_of_a_job_is_downloaded(seeded, tmp_path):
 
 
 def test_drawing_of_an_unknown_job_is_a_400(seeded, tmp_path):
-    response = _client(seeded, tmp_path).get("/order-steps/999/drawing")
+    response = _admin_client(seeded, tmp_path).get("/order-steps/999/drawing")
 
     assert response.status_code == 400
 
@@ -880,3 +878,100 @@ def test_validation_error_becomes_a_400_with_its_persian_message(seeded, monkeyp
 
     assert response.status_code == 400
     assert response.json() == {"detail": "پیام آزمایشی"}
+
+
+# ---------------------------------------------------------------- station access
+
+
+def _operator_client(conn, *stations, drawings_dir=UNUSED_DRAWINGS_DIR):
+    """A client logged in as operator 1, allowed at the named stations."""
+    ids = [_station_id(conn, name) for name in stations]
+    services.set_operator_workstations(conn, 1, ids)
+    server = _client(conn, drawings_dir)
+    server.headers.update(_bearer(services.create_session(conn, 1)))
+    return server
+
+
+def _new_job(conn):
+    order_id = services.create_order(conn, _part_id(conn, "P-001"), 5, ORDERED_AT)
+    return _first_job(conn, order_id)
+
+
+@pytest.mark.parametrize(
+    ("method", "url"),
+    [
+        ("get", "/workstations/1/active-steps"),
+        ("get", "/order-steps/1/drawing"),
+        ("post", "/order-steps/1/complete"),
+    ],
+)
+def test_job_endpoint_without_a_token_is_a_401(seeded, method, url):
+    assert _client(seeded).request(method, url).status_code == 401
+
+
+def test_operator_sees_and_finishes_jobs_of_an_allowed_station(seeded, tmp_path):
+    (tmp_path / "body_polisher.pdf").write_bytes(PDF_BYTES)
+    job = _new_job(seeded)
+    server = _operator_client(seeded, "برش", drawings_dir=tmp_path)
+    url = f"/order-steps/{job['order_step_id']}"
+
+    jobs = server.get(f"/workstations/{_station_id(seeded, 'برش')}/active-steps")
+    drawing = server.get(f"{url}/drawing")
+    done = server.post(
+        f"{url}/complete", json=_complete_body(seeded, job, operator_id=1)
+    )
+
+    assert (jobs.status_code, drawing.status_code, done.status_code) == (200, 200, 204)
+
+
+def test_operator_is_refused_at_another_station(seeded):
+    job = _new_job(seeded)
+    server = _operator_client(seeded, "پولیش")
+    url = f"/order-steps/{job['order_step_id']}"
+
+    responses = [
+        server.get(f"/workstations/{_station_id(seeded, 'برش')}/active-steps"),
+        server.get(f"{url}/drawing"),
+        server.post(f"{url}/complete", json=_complete_body(seeded, job, operator_id=1)),
+    ]
+
+    assert [r.status_code for r in responses] == [403, 403, 403]
+    assert _new_job_is_active(seeded, job)
+
+
+def _new_job_is_active(conn, job):
+    return _first_job(conn, job["order_id"])["order_step_id"] == job["order_step_id"]
+
+
+def test_operator_cannot_record_in_another_name(seeded):
+    job = _new_job(seeded)
+    server = _operator_client(seeded, "برش")
+
+    response = server.post(
+        f"/order-steps/{job['order_step_id']}/complete",
+        json=_complete_body(seeded, job, operator_id=2),
+    )
+
+    assert response.status_code == 403
+    assert "نام خودتان" in response.json()["detail"]
+    assert _new_job_is_active(seeded, job)
+
+
+def test_admin_records_for_an_operator_without_that_station(seeded):
+    job = _new_job(seeded)
+
+    response = _admin_client(seeded).post(
+        f"/order-steps/{job['order_step_id']}/complete",
+        json=_complete_body(seeded, job, operator_id=2),
+    )
+
+    assert response.status_code == 204
+
+
+def test_customer_has_no_station_access(seeded):
+    server = _operator_client(seeded, "برش")
+    seeded.execute("UPDATE users SET role = 'customer' WHERE user_id = 1")
+
+    response = server.get(f"/workstations/{_station_id(seeded, 'برش')}/active-steps")
+
+    assert response.status_code == 403

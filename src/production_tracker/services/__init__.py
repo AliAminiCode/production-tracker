@@ -10,7 +10,14 @@ from production_tracker.services.accounts import (
     set_operator_login,
     set_operator_workstations,
 )
-from production_tracker.services.auth import authenticate, login, require_admin
+from production_tracker.services.auth import (
+    authenticate,
+    login,
+    require_admin,
+    require_own_name,
+    require_station_access,
+    require_step_access,
+)
 from production_tracker.services.catalog import (
     create_operator,
     create_part_with_plan,
@@ -108,6 +115,9 @@ __all__ = [
     "logout",
     "remove_orphan_drawings",
     "require_admin",
+    "require_own_name",
+    "require_station_access",
+    "require_step_access",
     "set_operator_login",
     "set_operator_workstations",
     "update_operator",
