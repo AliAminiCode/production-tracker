@@ -9,13 +9,16 @@ How it works:
   endpoint of api.py. tests/test_http_client.py checks both.
 - HTTP 400 is the API's answer to a ValidationError (a Persian message in `detail`);
   it becomes the same ValidationError again, so a page catches one error for both
-  clients. Any other error status is raised as it is: it is not a broken rule.
+  clients. 403 becomes PermissionDeniedError and 401 becomes SessionError (log in
+  again), each with the server's Persian message; both are kinds of ValidationError.
+  Any other error status is raised as it is: it is not a broken rule.
 - Drawings are local paths on this machine, like in LocalClient. A download is
   written under its ORIGINAL file name into a temporary folder of its own and the
   path is returned, so the page can open it. A picked PDF is uploaded under its own
   file name. close() removes the downloaded files.
 - login() keeps the session token in the default headers of `http`, so every later
   request sends it. It lives only in memory: it is never written to a file or a log.
+  logout() ends the session on the server and forgets the token.
 """
 
 import json
@@ -37,14 +40,23 @@ from production_tracker.services import (
     OpcStep,
     Operator,
     Part,
+    PermissionDeniedError,
     TraceStep,
     ValidationError,
     Workstation,
 )
 
-__all__ = ["HttpClient", "ValidationError"]
+__all__ = ["HttpClient", "PermissionDeniedError", "SessionError", "ValidationError"]
 
 FALLBACK_DRAWING_NAME = "drawing.pdf"
+
+
+class SessionError(ValidationError):
+    """No valid session: the user has to log in (again)."""
+
+
+# The statuses that carry a Persian message of the server
+_ERRORS = {400: ValidationError, 401: SessionError, 403: PermissionDeniedError}
 
 
 def _download_name(response: httpx2.Response) -> str:
@@ -83,10 +95,11 @@ class HttpClient:
     def _request(
         self, method: str, path: str, body: Any = None, **kwargs: Any
     ) -> httpx2.Response:
-        """Send one request; 400 becomes ValidationError, other errors are raised."""
+        """Send one request; 400, 401 and 403 become errors with a Persian message."""
         response = self._http.request(method, path, json=body, **kwargs)
-        if response.status_code == 400:
-            raise ValidationError(response.json()["detail"])
+        error = _ERRORS.get(response.status_code)
+        if error is not None:
+            raise error(response.json()["detail"])
         response.raise_for_status()
         return response
 
@@ -110,6 +123,16 @@ class HttpClient:
         result = self._request("POST", "/login", body).json()
         self._http.headers["Authorization"] = f"Bearer {result['token']}"
         return result["user"]
+
+    def logout(self) -> None:
+        """End the session and forget the token; harmless if not logged in."""
+        if "Authorization" not in self._http.headers:
+            return
+        try:
+            self._request("POST", "/logout")
+        finally:
+            # Forgotten even if the server cannot be reached
+            self._http.headers.pop("Authorization", None)
 
     def list_workstations(self) -> list[Workstation]:
         return self._get("/workstations")

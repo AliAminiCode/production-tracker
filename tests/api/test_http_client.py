@@ -2,8 +2,9 @@
 
 Covers the method signatures, that every read equals LocalClient's answer on the
 same database, that writes reach the database through the API, that drawings are
-downloaded and uploaded under their original file names, that HTTP 400 becomes
-ValidationError and that any other error status is not hidden. The API runs in
+downloaded and uploaded under their original file names, that HTTP 400, 401
+and 403 become ValidationError or its subclasses, that logout forgets the token and
+that any other error status is not hidden. The API runs in
 memory through FastAPI's TestClient, which is itself an httpx2 client, so no server
 and no network are needed. The server's drawings folder is tmp_path/"drawings";
 files a user "picks" are made in tmp_path/"incoming".
@@ -24,7 +25,7 @@ STEP_START = "2026-11-07 09:00:00"
 STEP_END = "2026-11-07 10:00:00"
 PDF_BYTES = b"%PDF-1.4 test"
 # Only HttpClient has them: a LocalClient has no token to get and no downloads to clean
-HTTP_ONLY = {"close", "login"}
+HTTP_ONLY = {"close", "login", "logout"}
 
 
 class _SharedConnection:
@@ -114,6 +115,58 @@ def test_wrong_password_is_a_validation_error_and_no_token_is_kept(seeded, tmp_p
 
     with pytest.raises(client.ValidationError, match="رمز عبور"):
         http.login("admin", "wrong")
+
+    assert "Authorization" not in server.headers
+
+
+# ---------------------------------------------------------------- session and access
+
+
+def test_request_without_login_is_a_session_error(seeded, tmp_path):
+    http, _server = _server_with_admin(seeded, tmp_path)
+
+    with pytest.raises(http_client.SessionError, match="نشست"):
+        http.list_workstations()
+
+
+def test_refused_role_is_a_permission_error(seeded, tmp_path):
+    http, _server = _server_with_admin(seeded, tmp_path)
+    services.set_operator_login(seeded, 1, "reza", "pw-456")
+    http.login("reza", "pw-456")
+
+    with pytest.raises(http_client.PermissionDeniedError, match="دسترسی"):
+        http.create_workstation("لیزر")
+
+
+def test_logout_ends_the_session_and_forgets_the_token(seeded, tmp_path):
+    http, server = _server_with_admin(seeded, tmp_path)
+    http.login("admin", "pw-123")
+    token = server.headers["Authorization"].removeprefix("Bearer ")
+
+    http.logout()
+
+    assert "Authorization" not in server.headers
+    with pytest.raises(services.ValidationError):
+        services.get_session_user(seeded, token)
+
+
+def test_logout_without_login_is_harmless(seeded, tmp_path):
+    http, _server = _server_with_admin(seeded, tmp_path)
+
+    http.logout()
+
+
+def test_token_is_forgotten_even_if_the_server_fails():
+    def server_error(request):
+        return httpx2.Response(500)
+
+    server = httpx2.Client(
+        transport=httpx2.MockTransport(server_error), base_url="http://server"
+    )
+    server.headers["Authorization"] = "Bearer abc"
+
+    with pytest.raises(httpx2.HTTPStatusError):
+        HttpClient(server).logout()
 
     assert "Authorization" not in server.headers
 
