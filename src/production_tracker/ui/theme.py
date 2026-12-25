@@ -174,6 +174,9 @@ TREE_FS_WORKSTATION = 15
 TREE_FS_DESCRIPTION = 12
 TREE_FS_DETAIL = 10.5
 
+ACCOUNT_CARD_PADDING = 16  # account card of the operator form
+SWITCH_SCALE = 0.8  # the default switch is too tall for a card header
+
 # The three step statuses, defined once for every badge and tree card
 STATUS_LABELS = {"done": "انجام‌شده", "active": "فعال", "locked": "قفل‌شده"}
 # accent: dot and bar color

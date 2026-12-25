@@ -305,52 +305,7 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
         """Show a popup: title and body on white, then a soft footer holding the buttons."""
         if isinstance(title, str):
             title = w.text(title, theme.FS_SECTION_TITLE, True)
-        pad = theme.DIALOG_PADDING
-        top = ft.Container(
-            content=w.col([title, body], spacing=20, tight=True),
-            padding=ft.Padding(
-                left=pad,
-                top=pad,
-                right=pad,
-                bottom=pad if bottom_padding is None else bottom_padding,
-            ),
-        )
-        # The footer spans the full dialog width; the dialog clips its corners
-        footer = ft.Container(
-            content=ft.Row(
-                actions,
-                alignment=ft.MainAxisAlignment.END,
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                spacing=10,
-            ),
-            bgcolor=theme.COLOR_SOFT_BG,
-            padding=ft.Padding(
-                left=pad,
-                top=theme.DIALOG_FOOTER_PADDING_V,
-                right=pad,
-                bottom=theme.DIALOG_FOOTER_PADDING_V,
-            ),
-        )
-        page.show_dialog(
-            ft.AlertDialog(
-                modal=True,
-                bgcolor=theme.COLOR_CARD,
-                shape=ft.RoundedRectangleBorder(radius=theme.DIALOG_RADIUS),
-                clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
-                content_padding=ft.Padding.all(0),
-                # Flet always builds an (empty) actions area; its default padding
-                # left a white strip under the footer
-                actions_padding=ft.Padding.all(0),
-                content=ft.Container(
-                    content=w.col(
-                        [top, ft.Divider(height=1, color=theme.COLOR_ROW_LINE), footer],
-                        spacing=0,
-                        tight=True,
-                    ),
-                    width=theme.DIALOG_WIDTH,
-                ),
-            )
-        )
+        page.show_dialog(w.card_dialog(title, body, actions, bottom_padding))
 
     def close_dialog(e) -> None:
         page.pop_dialog()
@@ -365,19 +320,7 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
         return button
 
     def cancel_button(autofocus: bool = False) -> ft.Control:
-        button = rounded(
-            w.secondary_button(
-                "انصراف", w.guard(page, close_dialog), theme.FIELD_HEIGHT
-            )
-        )
-        button.style.bgcolor = theme.COLOR_CARD
-        button.style.side = ft.BorderSide(
-            theme.DIALOG_CANCEL_BORDER, theme.COLOR_PRIMARY
-        )
-        # The default focus tint would make the autofocused button look grey
-        button.style.overlay_color = {ft.ControlState.FOCUSED: ft.Colors.TRANSPARENT}
-        button.autofocus = autofocus
-        return button
+        return w.dialog_cancel_button(w.guard(page, close_dialog), autofocus)
 
     def step_by_no(step_no: int) -> dict:
         return next(s for s in state["draft"] if s["step_no"] == step_no)
@@ -614,11 +557,7 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
             render_plan()
             page.update()
 
-        delete_button = rounded(
-            w.primary_button("حذف", w.guard(page, on_confirm), theme.FIELD_HEIGHT),
-            theme.DIALOG_PRIMARY_PADDING,
-        )
-        delete_button.style.bgcolor = theme.COLOR_ERROR
+        delete_button = w.dialog_danger_button("حذف", w.guard(page, on_confirm))
         body = w.col(
             [
                 message,
@@ -631,20 +570,7 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
             spacing=14,
             tight=True,
         )
-        # The badge sits on the right, then the title (rrow: first control on the right)
-        badge = ft.Container(
-            content=ft.Icon(
-                ft.Icons.WARNING_AMBER_ROUNDED, size=24, color=theme.COLOR_ERROR
-            ),
-            width=theme.DIALOG_ICON_BOX,
-            height=theme.DIALOG_ICON_BOX,
-            bgcolor=theme.COLOR_ERROR_BG,
-            border_radius=theme.DIALOG_ICON_BOX / 2,
-            alignment=ft.Alignment(0, 0),
-        )
-        title = w.rrow(
-            [badge, w.text("حذف مرحله؟", theme.FS_SECTION_TITLE, True)], spacing=14
-        )
+        title = w.dialog_title(ft.Icons.WARNING_AMBER_ROUNDED, "حذف مرحله؟")
         # Cancel has the focus, so a stray Enter never deletes
         show_card(
             title,

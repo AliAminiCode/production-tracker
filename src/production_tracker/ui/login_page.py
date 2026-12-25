@@ -73,26 +73,10 @@ def build_login_page(
 ) -> ft.Control:
     """Build the login form; `on_success(user)` is called after a correct login."""
     username_box = w.text_input(ltr=True, autofocus=True)
-    password_box = w.text_input(ltr=True, password=True)
+    password_box = w.password_input(page)
     username_field, username_err = w.labeled_field("نام کاربری", username_box)
     password_field, password_err = w.labeled_field("رمز عبور", password_box)
     banner = w.banner_slot()
-
-    def on_toggle_password(e) -> None:
-        password_box.password = not password_box.password
-        eye.icon = (
-            ft.Icons.VISIBILITY if password_box.password else ft.Icons.VISIBILITY_OFF
-        )
-        page.update()
-
-    # can_reveal_password puts the eye on the right; prefix_icon puts ours on the left
-    eye = ft.IconButton(
-        icon=ft.Icons.VISIBILITY,
-        icon_size=theme.ICON_SIZE,
-        icon_color=theme.COLOR_TEXT_MUTED,
-        on_click=w.guard(page, on_toggle_password),
-    )
-    password_box.prefix_icon = eye
 
     def on_submit(e) -> None:
         w.hide_banner(banner)

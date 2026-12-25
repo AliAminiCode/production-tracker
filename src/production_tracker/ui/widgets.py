@@ -466,6 +466,107 @@ def edit_button(on_click) -> ft.OutlinedButton:
     return row_button("ویرایش", on_click, ft.Icons.EDIT_OUTLINED)
 
 
+# ---------------------------------------------------------------- dialogs
+
+
+def card_dialog(
+    title: ft.Control,
+    body: ft.Control,
+    actions: list[ft.Control],
+    bottom_padding: int | None = None,
+) -> ft.AlertDialog:
+    """A popup: title and body on white, then a soft footer holding the buttons."""
+    pad = theme.DIALOG_PADDING
+    top = ft.Container(
+        content=col([title, body], spacing=20, tight=True),
+        padding=ft.Padding(
+            left=pad,
+            top=pad,
+            right=pad,
+            bottom=pad if bottom_padding is None else bottom_padding,
+        ),
+    )
+    # The footer spans the full dialog width; the dialog clips its corners
+    footer = ft.Container(
+        content=ft.Row(
+            actions,
+            alignment=ft.MainAxisAlignment.END,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            spacing=10,
+        ),
+        bgcolor=theme.COLOR_SOFT_BG,
+        padding=ft.Padding(
+            left=pad,
+            top=theme.DIALOG_FOOTER_PADDING_V,
+            right=pad,
+            bottom=theme.DIALOG_FOOTER_PADDING_V,
+        ),
+    )
+    return ft.AlertDialog(
+        modal=True,
+        bgcolor=theme.COLOR_CARD,
+        shape=ft.RoundedRectangleBorder(radius=theme.DIALOG_RADIUS),
+        clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+        content_padding=ft.Padding.all(0),
+        # Flet always builds an (empty) actions area; its default padding
+        # left a white strip under the footer
+        actions_padding=ft.Padding.all(0),
+        content=ft.Container(
+            content=col(
+                [top, ft.Divider(height=1, color=theme.COLOR_ROW_LINE), footer],
+                spacing=0,
+                tight=True,
+            ),
+            width=theme.DIALOG_WIDTH,
+        ),
+    )
+
+
+def dialog_title(icon: str, title: str, subtitle: str | None = None) -> ft.Control:
+    """Title of a destructive dialog: a red icon badge on the right, then the text."""
+    badge = ft.Container(
+        content=ft.Icon(icon, size=24, color=theme.COLOR_ERROR),
+        width=theme.DIALOG_ICON_BOX,
+        height=theme.DIALOG_ICON_BOX,
+        bgcolor=theme.COLOR_ERROR_BG,
+        border_radius=theme.DIALOG_ICON_BOX / 2,
+        alignment=ft.Alignment(0, 0),
+    )
+    lines = [text(title, theme.FS_SECTION_TITLE, True)]
+    if subtitle is not None:
+        lines.append(text(subtitle, theme.FS_LABEL, color=theme.COLOR_TEXT_MUTED))
+    return rrow([badge, col(lines, spacing=2, expand=True)], spacing=14)
+
+
+def dialog_cancel_button(
+    on_click, autofocus: bool = False, neutral: bool = False
+) -> ft.OutlinedButton:
+    """The cancel button of a popup; neutral=True draws it grey instead of teal."""
+    button = secondary_button("انصراف", on_click, theme.FIELD_HEIGHT)
+    button.style.shape = ft.RoundedRectangleBorder(radius=theme.DIALOG_FIELD_RADIUS)
+    button.style.bgcolor = theme.COLOR_CARD
+    button.style.side = ft.BorderSide(
+        theme.DIALOG_CANCEL_BORDER,
+        theme.COLOR_FIELD_BORDER if neutral else theme.COLOR_PRIMARY,
+    )
+    if neutral:
+        button.content.color = theme.COLOR_TEXT
+    # The default focus tint would make the autofocused button look grey
+    button.style.overlay_color = {ft.ControlState.FOCUSED: ft.Colors.TRANSPARENT}
+    button.autofocus = autofocus
+    return button
+
+
+def dialog_danger_button(label: str, on_click) -> ft.Button:
+    """The red confirm button of a destructive popup."""
+    button = primary_button(label, on_click, theme.FIELD_HEIGHT)
+    pad = theme.DIALOG_PRIMARY_PADDING
+    button.style.bgcolor = theme.COLOR_ERROR
+    button.style.shape = ft.RoundedRectangleBorder(radius=theme.DIALOG_FIELD_RADIUS)
+    button.style.padding = ft.Padding(left=pad, top=0, right=pad, bottom=0)
+    return button
+
+
 # ---------------------------------------------------------------- inputs
 
 
@@ -508,6 +609,36 @@ def text_input(
         ),
         **kwargs,
     )
+
+
+def password_input(page: ft.Page) -> ft.TextField:
+    """A password field with an eye on its left that shows or hides the text."""
+    box = text_input(ltr=True, password=True)
+
+    def on_toggle(e) -> None:
+        set_password_hidden(box, not box.password)
+        page.update()
+
+    # can_reveal_password puts the eye on the right; prefix_icon puts ours on the left.
+    # A Container without ink is clickable but takes no focus, so Tab goes from the
+    # previous field straight into this one (an IconButton would be a Tab stop).
+    box.prefix_icon = ft.Container(
+        content=ft.Icon(
+            ft.Icons.VISIBILITY, size=theme.ICON_SIZE, color=theme.COLOR_TEXT_MUTED
+        ),
+        width=40,
+        height=40,
+        alignment=ft.Alignment(0, 0),
+        on_click=guard(page, on_toggle),
+    )
+    return box
+
+
+def set_password_hidden(box: ft.TextField, hidden: bool) -> None:
+    """Hide or show the text of a password_input and match its eye."""
+    box.password = hidden
+    eye = box.prefix_icon.content
+    eye.icon = ft.Icons.VISIBILITY if hidden else ft.Icons.VISIBILITY_OFF
 
 
 def dropdown_options(pairs: list[tuple[str, str]]) -> list[ft.DropdownOption]:
