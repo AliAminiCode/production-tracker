@@ -422,6 +422,8 @@ ADMIN_ENDPOINTS = [
     ("post", "/operators"),
     ("put", "/operators/1"),
     ("put", "/operators/1/login"),
+    ("delete", "/operators/1/login"),
+    ("get", "/operators/logins"),
     ("put", "/operators/1/workstations"),
     ("post", "/parts"),
     ("put", "/parts/1"),

@@ -43,8 +43,16 @@ class LocalClient:
     def list_operators(self) -> list[services.Operator]:
         return services.list_operators(self._conn)
 
-    def create_operator(self, first_name: str, last_name: str) -> int:
-        return services.create_operator(self._conn, first_name, last_name)
+    def create_operator(
+        self,
+        first_name: str,
+        last_name: str,
+        username: str | None = None,
+        password: str | None = None,
+    ) -> int:
+        return services.create_operator(
+            self._conn, first_name, last_name, username, password
+        )
 
     def update_operator(
         self, operator_id: int, first_name: str, last_name: str

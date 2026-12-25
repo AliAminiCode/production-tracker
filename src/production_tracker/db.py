@@ -40,11 +40,18 @@ def update_workstation(conn: sqlite3.Connection, workstation_id: int, name: str)
     return cursor.rowcount
 
 
-def insert_operator(conn: sqlite3.Connection, first_name: str, last_name: str) -> int:
-    """Insert an operator and return its new id."""
+def insert_operator(
+    conn: sqlite3.Connection,
+    first_name: str,
+    last_name: str,
+    username: str | None = None,
+    password_hash: str | None = None,
+) -> int:
+    """Insert an operator, with or without a login, and return its new id."""
     cursor = conn.execute(
-        "INSERT INTO users (first_name, last_name) VALUES (?, ?)",
-        (first_name, last_name),
+        "INSERT INTO users (first_name, last_name, username, password_hash) "
+        "VALUES (?, ?, ?, ?)",
+        (first_name, last_name, username, password_hash),
     )
     return cursor.lastrowid
 
@@ -149,6 +156,24 @@ def update_operator_login(
         (username, password_hash, operator_id),
     )
     return cursor.rowcount
+
+
+def clear_operator_login(conn: sqlite3.Connection, operator_id: int) -> int:
+    """Empty an operator's username and password hash; return rows changed."""
+    cursor = conn.execute(
+        "UPDATE users SET username = NULL, password_hash = NULL "
+        "WHERE user_id = ? AND role = 'operator'",
+        (operator_id,),
+    )
+    return cursor.rowcount
+
+
+def list_operator_logins(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Return the id and username of every operator who has a login."""
+    return conn.execute(
+        "SELECT user_id, username FROM users "
+        "WHERE role = 'operator' AND username IS NOT NULL ORDER BY user_id"
+    ).fetchall()
 
 
 def delete_user_workstations(conn: sqlite3.Connection, user_id: int) -> int:

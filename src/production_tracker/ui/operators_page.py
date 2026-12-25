@@ -14,6 +14,10 @@ How it works:
 - The form checks only that both names are typed. A duplicate full name or an
   unknown id comes back from the client as a ValidationError and is shown in the
   banner.
+- Add mode: a checkbox shows the username and password fields; when ticked, the
+  operator and the login are saved by one request.
+- Edit mode: the login has its own save button. An operator with a login shows the
+  username and can lose it (after a confirmation); one without sees the checkbox.
 """
 
 import flet as ft
@@ -28,6 +32,10 @@ MODE_EDIT = "edit"
 
 ADD_LABEL = "افزودن اپراتور"
 SAVE_EDIT_LABEL = "ذخیره‌ی تغییرات"
+LOGIN_LABEL = "ذخیره‌ی حساب"
+REMOVE_LABEL = "حذف حساب"
+ACCOUNT_CHECK_LABEL = "حساب کاربری هم ساخته شود"
+LOGIN_NOTE = "برای تغییر حساب، رمز تازه لازم است؛ اپراتور باید دوباره وارد شود."
 
 # Column span of each name field in a 12-column grid. On a window at least as wide
 # as the "xl" breakpoint (1200 px) each field takes 6 of 12 columns (about half),
@@ -59,11 +67,15 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
         "editing_id": None,
         "query": "",
         "operators": [],
+        "logins": {},
     }
 
     def load() -> None:
         """Read the operators (the core returns them ordered by last name)."""
         state["operators"] = api.list_operators()
+        state["logins"] = {
+            row["user_id"]: row["username"] for row in api.list_operator_logins()
+        }
 
     # ------------------------------------------------------------ controls
 
@@ -73,6 +85,14 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
     last_field, last_err = w.labeled_field("نام خانوادگی *", last_box)
     first_field.col = NAME_FIELD_COL
     last_field.col = NAME_FIELD_COL
+    username_box = w.text_input(ltr=True)
+    password_box = w.text_input(ltr=True, password=True)
+    username_field, username_err = w.labeled_field("نام کاربری *", username_box)
+    password_field, password_err = w.labeled_field("رمز عبور *", password_box)
+    account_check = ft.Checkbox(label=ACCOUNT_CHECK_LABEL, value=False)
+    account_check.label_position = ft.LabelPosition.LEFT
+    # Username and password, shown only when a login is being made or changed
+    account_slot = w.col([username_field, password_field], spacing=17)
     banner = w.banner_slot()
     mode_chip = w.neutral_chip("")
     count_chip = w.solid_chip("")
@@ -139,15 +159,29 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
             run_spacing=17,
             vertical_alignment=ft.CrossAxisAlignment.START,
         )
-        body = w.col(
-            [
-                banner,
-                names,
-                note,
-                w.rrow([save_button, cancel_button], spacing=11),
-            ],
-            spacing=17,
-        )
+        has_login = state["editing_id"] in state["logins"]
+        account_check.visible = not has_login
+        account_slot.visible = has_login or bool(account_check.value)
+        account_controls = [w.rrow([account_check]), account_slot]
+        if mode == MODE_EDIT:
+            buttons = [login_button, remove_button] if has_login else [login_button]
+            login_row = w.rrow(buttons, spacing=11)
+            login_row.visible = account_slot.visible
+            account_controls += [login_row]
+            if has_login:
+                account_controls.insert(2, w.info_note(LOGIN_NOTE))
+        controls = [banner, names, note]
+        if mode == MODE_ADD:
+            # One save button creates the operator and the login together
+            controls += account_controls
+        controls.append(w.rrow([save_button, cancel_button], spacing=11))
+        if mode == MODE_EDIT:
+            controls += [
+                ft.Divider(height=1, color=theme.COLOR_ROW_LINE),
+                w.text("حساب کاربری", theme.FS_PANEL_TITLE, True),
+                *account_controls,
+            ]
+        body = w.col(controls, spacing=17)
         return w.panel(title, subtitle, body, trailing=mode_chip, roomy=True)
 
     def sync_mode() -> None:
@@ -166,8 +200,11 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
         state["editing_id"] = None
         first_box.value = ""
         last_box.value = ""
+        username_box.value = ""
+        password_box.value = ""
+        account_check.value = False
         w.hide_banner(banner)
-        w.clear_errors([first_err, last_err])
+        w.clear_errors([first_err, last_err, username_err, password_err])
 
     def open_add(e) -> None:
         reset_form()
@@ -182,6 +219,7 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
         state["editing_id"] = operator["user_id"]
         first_box.value = operator["first_name"]
         last_box.value = operator["last_name"]
+        username_box.value = state["logins"].get(operator["user_id"], "")
         sync_mode()
         trace.ok("OPERATORS.EDIT", f"operator {operator['user_id']}")
         page.update()
@@ -210,6 +248,10 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
         if not last_name:
             w.show_error(last_err, "نام خانوادگی را وارد کنید.")
             problems = True
+        login = None
+        if state["mode"] == MODE_ADD and account_check.value:
+            login = read_login()
+            problems = problems or login is None
         if problems:
             page.update()
             return
@@ -217,7 +259,7 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
         full_name = f"{first_name} {last_name}"
         try:
             if editing_id is None:
-                api.create_operator(first_name, last_name)
+                api.create_operator(first_name, last_name, *(login or ()))
                 message = f"اپراتور «{full_name}» ثبت شد."
             else:
                 api.update_operator(editing_id, first_name, last_name)
@@ -236,6 +278,84 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
         # The banner sits inside the hidden panel, so success is shown as a toast
         w.show_toast(page, message)
 
+    def read_login() -> tuple[str, str] | None:
+        """The typed username and password, or None after showing what is missing."""
+        w.clear_errors([username_err, password_err])
+        username = (username_box.value or "").strip()
+        password = password_box.value or ""
+        if not username:
+            w.show_error(username_err, "نام کاربری را وارد کنید.")
+        if not password:
+            w.show_error(password_err, "رمز عبور را وارد کنید.")
+        return (username, password) if username and password else None
+
+    def refresh_account(message: str) -> None:
+        """Reload the logins and rebuild the panel; the typed names are kept."""
+        load()
+        password_box.value = ""
+        account_check.value = False
+        username_box.value = state["logins"].get(state["editing_id"], "")
+        sync_mode()
+        page.update()
+        w.show_toast(page, message)
+
+    def on_account_check(e) -> None:
+        sync_mode()
+        page.update()
+
+    account_check.on_change = w.guard(page, on_account_check)
+
+    def on_login_submit(e) -> None:
+        """Set the login of the edited operator; the rules are checked by the server."""
+        w.hide_banner(banner)
+        login = read_login()
+        if login is None:
+            page.update()
+            return
+        operator_id = state["editing_id"]
+        try:
+            api.set_operator_login(operator_id, *login)
+        except ValidationError as error:
+            trace.warn("OPERATORS.LOGIN", str(error))
+            w.show_banner(banner, str(error), "error")
+            page.update()
+            return
+        # The password is never logged
+        trace.ok("OPERATORS.LOGIN", f"login set for operator {operator_id}")
+        refresh_account("حساب اپراتور ذخیره شد.")
+
+    def on_remove_confirm(e) -> None:
+        page.pop_dialog()
+        operator_id = state["editing_id"]
+        try:
+            api.remove_operator_login(operator_id)
+        except ValidationError as error:
+            trace.warn("OPERATORS.LOGIN", str(error))
+            w.show_banner(banner, str(error), "error")
+            page.update()
+            return
+        trace.ok("OPERATORS.LOGIN", f"login removed for operator {operator_id}")
+        refresh_account("حساب اپراتور حذف شد.")
+
+    def on_remove(e) -> None:
+        page.show_dialog(
+            ft.AlertDialog(
+                modal=True,
+                title=w.text("حذف حساب؟", theme.FS_SECTION_TITLE, True),
+                content=w.text(
+                    "اپراتور و سابقه‌ی کارهایش می‌ماند، ولی دیگر نمی‌تواند وارد شود."
+                ),
+                actions=[
+                    w.secondary_button(
+                        "انصراف", w.guard(page, lambda e: page.pop_dialog())
+                    ),
+                    w.primary_button(REMOVE_LABEL, w.guard(page, on_remove_confirm)),
+                ],
+            )
+        )
+
+    remove_button = w.secondary_button(REMOVE_LABEL, w.guard(page, on_remove))
+    login_button = w.secondary_button(LOGIN_LABEL, w.guard(page, on_login_submit))
     save_button = w.primary_button(ADD_LABEL, w.guard(page, on_submit))
     cancel_button = w.secondary_button("انصراف", w.guard(page, on_cancel))
     add_button = w.primary_button("＋ " + ADD_LABEL, w.guard(page, open_add))

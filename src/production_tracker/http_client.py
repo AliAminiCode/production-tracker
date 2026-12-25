@@ -6,7 +6,8 @@ How it works:
   its own. It is like an axios instance, not a login session. In tests it is
   FastAPI's TestClient.
 - Each method has the name and parameters of its LocalClient method and asks one
-  endpoint of api.py. tests/test_http_client.py checks both.
+  endpoint of api.py. tests/test_http_client.py checks both. login, logout, close and the
+  methods that manage an existing login exist only here: LocalClient has no accounts.
 - HTTP 400 is the API's answer to a ValidationError (a Persian message in `detail`);
   it becomes the same ValidationError again, so a page catches one error for both
   clients. 403 becomes PermissionDeniedError and 401 becomes SessionError (log in
@@ -39,6 +40,7 @@ from production_tracker.services import (
     MultiOrderedPart,
     OpcStep,
     Operator,
+    OperatorLogin,
     Part,
     PermissionDeniedError,
     TraceStep,
@@ -147,8 +149,19 @@ class HttpClient:
     def list_operators(self) -> list[Operator]:
         return self._get("/operators")
 
-    def create_operator(self, first_name: str, last_name: str) -> int:
-        body = {"first_name": first_name, "last_name": last_name}
+    def create_operator(
+        self,
+        first_name: str,
+        last_name: str,
+        username: str | None = None,
+        password: str | None = None,
+    ) -> int:
+        body = {
+            "first_name": first_name,
+            "last_name": last_name,
+            "username": username,
+            "password": password,
+        }
         return self._request("POST", "/operators", body).json()["operator_id"]
 
     def update_operator(
@@ -156,6 +169,18 @@ class HttpClient:
     ) -> None:
         body = {"first_name": first_name, "last_name": last_name}
         self._request("PUT", f"/operators/{operator_id}", body)
+
+    def set_operator_login(
+        self, operator_id: int, username: str, password: str
+    ) -> None:
+        body = {"username": username, "password": password}
+        self._request("PUT", f"/operators/{operator_id}/login", body)
+
+    def list_operator_logins(self) -> list[OperatorLogin]:
+        return self._get("/operators/logins")
+
+    def remove_operator_login(self, operator_id: int) -> None:
+        self._request("DELETE", f"/operators/{operator_id}/login")
 
     def list_parts(self) -> list[Part]:
         return self._get("/parts")

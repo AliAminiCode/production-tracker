@@ -24,8 +24,15 @@ ORDERED_AT = "2026-11-07 08:00:00"
 STEP_START = "2026-11-07 09:00:00"
 STEP_END = "2026-11-07 10:00:00"
 PDF_BYTES = b"%PDF-1.4 test"
-# Only HttpClient has them: a LocalClient has no token to get and no downloads to clean
-HTTP_ONLY = {"close", "login", "logout"}
+# Only HttpClient has them: LocalClient has no accounts, token or downloads
+HTTP_ONLY = {
+    "close",
+    "login",
+    "logout",
+    "list_operator_logins",
+    "remove_operator_login",
+    "set_operator_login",
+}
 
 
 class _SharedConnection:
@@ -174,6 +181,39 @@ def test_token_is_forgotten_even_if_the_server_fails():
 def _login_admin(conn, http):
     services.create_admin(conn, "علی", "مدیر", "admin", "pw-123")
     http.login("admin", "pw-123")
+
+
+# ---------------------------------------------------------------- operator login
+
+
+def test_operator_logs_in_with_the_login_set_through_the_api(seeded, tmp_path):
+    http, _server = _server_with_admin(seeded, tmp_path)
+    http.login("admin", "pw-123")
+
+    http.set_operator_login(1, "reza", "pw-456")
+
+    assert services.authenticate(seeded, "reza", "pw-456")["user_id"] == 1
+
+
+def test_taken_username_is_a_validation_error(seeded, tmp_path):
+    http, _server = _server_with_admin(seeded, tmp_path)
+    http.login("admin", "pw-123")
+
+    with pytest.raises(client.ValidationError, match="قبلاً ثبت شده"):
+        http.set_operator_login(1, "admin", "pw-456")
+
+
+def test_operator_is_created_with_a_login_then_loses_it(seeded, tmp_path):
+    http, _server = _server_with_admin(seeded, tmp_path)
+    http.login("admin", "pw-123")
+
+    operator_id = http.create_operator("یاسر", "کاظمی", "yaser", "pw-456")
+    assert http.list_operator_logins() == [
+        {"user_id": operator_id, "username": "yaser"}
+    ]
+
+    http.remove_operator_login(operator_id)
+    assert http.list_operator_logins() == []
 
 
 # ---------------------------------------------------------------- reads

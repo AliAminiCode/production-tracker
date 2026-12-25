@@ -62,6 +62,11 @@ class OperatorIn(BaseModel):
     last_name: str
 
 
+class NewOperatorIn(OperatorIn):
+    username: str | None = None
+    password: str | None = None
+
+
 class LoginIn(BaseModel):
     username: str
     password: str
@@ -243,9 +248,21 @@ def create_app(
         return services.list_operators(conn)
 
     @app.post("/operators", status_code=201, dependencies=ADMIN_ONLY)
-    def create_operator(body: OperatorIn, conn: Conn) -> dict[str, int]:
-        operator_id = services.create_operator(conn, body.first_name, body.last_name)
+    def create_operator(body: NewOperatorIn, conn: Conn) -> dict[str, int]:
+        operator_id = services.create_operator(
+            conn, body.first_name, body.last_name, body.username, body.password
+        )
         return {"operator_id": operator_id}
+
+    @app.get("/operators/logins", dependencies=ADMIN_ONLY)
+    def list_operator_logins(conn: Conn) -> list[services.OperatorLogin]:
+        return services.list_operator_logins(conn)
+
+    @app.delete(
+        "/operators/{operator_id}/login", status_code=204, dependencies=ADMIN_ONLY
+    )
+    def remove_operator_login(operator_id: int, conn: Conn) -> None:
+        services.remove_operator_login(conn, operator_id)
 
     @app.put("/operators/{operator_id}", status_code=204, dependencies=ADMIN_ONLY)
     def update_operator(operator_id: int, body: OperatorIn, conn: Conn) -> None:

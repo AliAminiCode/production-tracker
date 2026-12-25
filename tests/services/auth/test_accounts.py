@@ -378,3 +378,40 @@ def test_other_roles_list_every_workstation(seeded, role):
     rows = services.list_allowed_workstations(seeded, _user(role))
 
     assert rows == services.list_workstations(seeded)
+
+
+# ---------------------------------------------------------------- remove_operator_login
+
+
+def test_removed_login_ends_sessions_and_keeps_the_operator(seeded):
+    services.set_operator_login(seeded, 1, "reza", PASSWORD)
+    token = services.login(seeded, "reza", PASSWORD)["token"]
+
+    services.remove_operator_login(seeded, 1)
+
+    assert services.list_operator_logins(seeded) == []
+    assert 1 in [op["user_id"] for op in services.list_operators(seeded)]
+    with pytest.raises(services.ValidationError):
+        services.get_session_user(seeded, token)
+
+
+def test_the_admins_login_cannot_be_removed(seeded):
+    admin_id = _create_admin(seeded)
+
+    with pytest.raises(services.ValidationError, match="وجود ندارد"):
+        services.remove_operator_login(seeded, admin_id)
+
+
+def test_failed_revoke_keeps_the_login(seeded, monkeypatch):
+    services.set_operator_login(seeded, 1, "reza", PASSWORD)
+    before = _stored_login(seeded)
+
+    def failing(*args):
+        raise RuntimeError("simulated failure")
+
+    monkeypatch.setattr(db, "revoke_user_sessions", failing)
+
+    with pytest.raises(RuntimeError):
+        services.remove_operator_login(seeded, 1)
+
+    assert _stored_login(seeded) == before

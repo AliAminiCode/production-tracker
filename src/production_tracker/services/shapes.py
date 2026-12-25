@@ -31,6 +31,13 @@ class Operator(TypedDict):
     last_name: str
 
 
+class OperatorLogin(TypedDict):
+    """The username of an operator who can log in."""
+
+    user_id: int
+    username: str
+
+
 class AuthUser(TypedDict):
     """A user who logged in; it never carries the password hash."""
 

@@ -16,6 +16,7 @@ from production_tracker.services.drawings import (
     _drawing_target,
     _path_key,
 )
+from production_tracker.services.passwords import hash_password
 from production_tracker.services.shapes import (
     OpcStep,
     Operator,
@@ -58,8 +59,17 @@ def update_workstation(
         db.update_workstation(conn, workstation_id, clean_name)
 
 
-def create_operator(conn: sqlite3.Connection, first_name: str, last_name: str) -> int:
-    """Create an operator and return its id; reject empty or duplicate full names."""
+def create_operator(
+    conn: sqlite3.Connection,
+    first_name: str,
+    last_name: str,
+    username: str | None = None,
+    password: str | None = None,
+) -> int:
+    """Create an operator and return its id; reject empty or duplicate full names.
+
+    With username and password the operator also gets a login, in the same insert.
+    """
     clean_first = _clean_text(first_name)
     clean_last = _clean_text(last_name)
     if not clean_first:
@@ -74,8 +84,16 @@ def create_operator(conn: sqlite3.Connection, first_name: str, last_name: str) -
     }
     if key in existing:
         raise ValidationError("اپراتوری با این نام و نام خانوادگی قبلاً ثبت شده است.")
+    login = password_hash = None
+    if username is not None or password is not None:
+        login = _clean_text(username)
+        if not login:
+            raise ValidationError("نام کاربری الزامی است.")
+        if db.username_exists(conn, login):
+            raise ValidationError("این نام کاربری قبلاً ثبت شده است.")
+        password_hash = hash_password(password)  # rejects an empty password
     with conn:
-        return db.insert_operator(conn, clean_first, clean_last)
+        return db.insert_operator(conn, clean_first, clean_last, login, password_hash)
 
 
 def update_operator(

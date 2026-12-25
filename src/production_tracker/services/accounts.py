@@ -11,6 +11,7 @@ from production_tracker.services.common import (
     _normalize_name,
 )
 from production_tracker.services.passwords import hash_password
+from production_tracker.services.shapes import OperatorLogin
 
 
 def create_admin(
@@ -60,6 +61,23 @@ def set_operator_login(
     with conn:
         db.update_operator_login(conn, operator_id, login, password_hash)
         db.revoke_user_sessions(conn, operator_id, datetime.now().strftime(TIME_FORMAT))
+
+
+def remove_operator_login(conn: sqlite3.Connection, operator_id: int) -> None:
+    """Take an operator's login away; the operator and the history stay."""
+    if type(operator_id) is not int or not any(
+        op["user_id"] == operator_id for op in db.list_operators(conn)
+    ):
+        raise ValidationError("اپراتور انتخاب‌شده وجود ندارد.")
+    # One transaction: a removed login must never leave open sessions
+    with conn:
+        db.clear_operator_login(conn, operator_id)
+        db.revoke_user_sessions(conn, operator_id, datetime.now().strftime(TIME_FORMAT))
+
+
+def list_operator_logins(conn: sqlite3.Connection) -> list[OperatorLogin]:
+    """The username of every operator who has a login (for the admin)."""
+    return [OperatorLogin(**row) for row in db.list_operator_logins(conn)]
 
 
 def set_operator_workstations(

@@ -185,3 +185,34 @@ def test_the_password_hash_never_leaves_the_core(seeded):
 
     assert all(set(row) == {"user_id", "first_name", "last_name"} for row in rows)
     assert "secret" not in str(rows)
+
+
+# ---------------------------------------------------------------- create with a login
+
+
+def test_operator_created_with_a_login_can_log_in(seeded):
+    operator_id = services.create_operator(seeded, "یاسر", "کاظمی", " yaser ", "pw")
+
+    assert services.authenticate(seeded, "yaser", "pw")["user_id"] == operator_id
+
+
+@pytest.mark.parametrize(
+    ("username", "password"), [("yaser", None), (None, "pw"), ("  ", "pw")]
+)
+def test_half_a_login_saves_nothing(seeded, username, password):
+    before = _full_names(seeded)
+
+    with pytest.raises(services.ValidationError):
+        services.create_operator(seeded, "یاسر", "کاظمی", username, password)
+
+    assert _full_names(seeded) == before
+
+
+def test_taken_username_saves_nothing(seeded):
+    services.set_operator_login(seeded, 1, "reza", "pw")
+    before = _full_names(seeded)
+
+    with pytest.raises(services.ValidationError, match="نام کاربری"):
+        services.create_operator(seeded, "یاسر", "کاظمی", "reza", "pw")
+
+    assert _full_names(seeded) == before
