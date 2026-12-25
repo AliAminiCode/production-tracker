@@ -100,6 +100,7 @@ CARD_RADIUS = 13
 TABLE_RADIUS = 10  # tables, tab pills and note boxes inside a card
 FIELD_RADIUS = 7
 SIDEBAR_WIDTH = 240
+SIDEBAR_ACCOUNT_GAP = 6  # extra room between the user's name and logout
 
 # Login page: a two-part card on a grid background
 LOGIN_FORM_WIDTH = 390
@@ -176,6 +177,11 @@ TREE_FS_DETAIL = 10.5
 
 ACCOUNT_CARD_PADDING = 16  # account card of the operator form
 SWITCH_SCALE = 0.8  # the default switch is too tall for a card header
+
+TOP_BAR_HEIGHT = 68  # shown instead of the sidebar when there is one page
+TOP_BAR_DIVIDER_HEIGHT = 32  # between the user's name and the logout button
+EMPTY_CIRCLE_SIZE = 88  # icon circle of the "no workstation" card
+EMPTY_ICON_SIZE = 40
 
 # The three step statuses, defined once for every badge and tree card
 STATUS_LABELS = {"done": "انجام‌شده", "active": "فعال", "locked": "قفل‌شده"}

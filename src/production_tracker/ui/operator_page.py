@@ -10,6 +10,8 @@ How it works:
 - The operator never types the input quantity: it is the output of the previous step
   (the order quantity for the first step), read from the client as `expected_input_qty`,
   shown in the job summary and sent to the core as `input_qty`.
+- A logged-in operator records in their own name, so the operator dropdown is only
+  there for the admin.
 - The drawing button asks the client for a local PDF path and opens it with Windows
   (os.startfile). With a remote client that path will be a downloaded temp file.
 """
@@ -245,9 +247,67 @@ def _job_card(job, station_name: str, selected: bool, on_click) -> ft.Container:
     )
 
 
-def build_operator_page(page: ft.Page, api) -> ft.Control:
-    """Build the operator page; `api` is a production_tracker.client object."""
-    operators = api.list_operators()
+def _no_station_view(page: ft.Page, on_recheck) -> ft.Control:
+    """Full-height card for an operator the admin has given no workstation yet."""
+    circle = ft.Container(
+        content=ft.Icon(
+            ft.Icons.FACTORY_OUTLINED,
+            size=theme.EMPTY_ICON_SIZE,
+            color=theme.COLOR_PRIMARY,
+        ),
+        width=theme.EMPTY_CIRCLE_SIZE,
+        height=theme.EMPTY_CIRCLE_SIZE,
+        bgcolor=theme.COLOR_SELECTED_BG,
+        border_radius=theme.EMPTY_CIRCLE_SIZE / 2,
+        alignment=ft.Alignment(0, 0),
+    )
+    lines = [
+        w.text(line, color=theme.COLOR_TEXT_MUTED, align=ft.TextAlign.CENTER)
+        for line in (
+            "از مدیر بخواهید ایستگاه کاری شما را مشخص کند.",
+            "بعد از آن، «بررسی دوباره» را بزنید.",
+        )
+    ]
+    message = ft.Column(
+        [
+            circle,
+            w.text(
+                "هنوز ایستگاهی برای شما تعیین نشده",
+                theme.FS_SECTION_TITLE,
+                True,
+                align=ft.TextAlign.CENTER,
+            ),
+            ft.Column(
+                lines,
+                spacing=6,
+                tight=True,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            w.primary_button("بررسی دوباره", w.guard(page, on_recheck)),
+        ],
+        spacing=18,
+        alignment=ft.MainAxisAlignment.CENTER,
+        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+    )
+    card = ft.Container(
+        content=message,
+        expand=True,
+        bgcolor=theme.COLOR_CARD,
+        border=ft.Border.all(1, theme.COLOR_CARD_BORDER),
+        border_radius=theme.CARD_RADIUS,
+        alignment=ft.Alignment(0, 0),
+    )
+    return w.col(
+        [w.text("ثبت عملیات تولید", theme.FS_PAGE_TITLE, True), card],
+        spacing=16,
+        expand=True,
+    )
+
+
+def build_operator_page(page: ft.Page, api, user: dict) -> ft.Control:
+    """Build the operator page for `user`; `api` is a production_tracker.client object."""
+    is_operator = user["role"] == "operator"
+    operators = [] if is_operator else api.list_operators()
     workstations = api.list_workstations()
     names = {ws["workstation_id"]: ws["name"] for ws in workstations}
     page_head = w.page_title(
@@ -255,13 +315,25 @@ def build_operator_page(page: ft.Page, api) -> ft.Control:
         "ثبت عملیات تولید",
         "کار فعال ایستگاه را انتخاب و نتیجه‌ی همان مرحله را ثبت کنید.",
     )
+    if not workstations and is_operator:
+        view = ft.Container(expand=True)
+
+        def on_recheck(e) -> None:
+            if api.list_workstations():
+                view.content = build_operator_page(page, api, user)
+                page.update()
+            else:
+                w.show_toast(page, "هنوز ایستگاهی تعیین نشده است.", "info")
+
+        view.content = _no_station_view(page, on_recheck)
+        return view
     if not workstations:
         return w.page_column(
             [
                 page_head,
                 w.empty_state(
-                    "ایستگاهی در دسترس شما نیست",
-                    "تعریف یا تعیین ایستگاه با مدیر سیستم است.",
+                    "هنوز ایستگاهی ثبت نشده است",
+                    "از صفحه‌ی «ایستگاه‌ها» اولین ایستگاه را اضافه کنید.",
                 ),
             ]
         )
@@ -309,7 +381,9 @@ def build_operator_page(page: ft.Page, api) -> ft.Control:
             ],
         )
         operator_field, operator_err = w.labeled_field("اپراتور", operator_box)
-        errors = [output_err, start_err, end_err, operator_err]
+        errors = [output_err, start_err, end_err]
+        if not is_operator:
+            errors.append(operator_err)
 
         scrap_field = w.col(
             [
@@ -362,7 +436,10 @@ def build_operator_page(page: ft.Page, api) -> ft.Control:
                 page.update()
                 return
 
-            operator_id = int(operator_box.value) if operator_box.value else None
+            if is_operator:
+                operator_id = user["user_id"]
+            else:
+                operator_id = int(operator_box.value) if operator_box.value else None
             # Disable the button while saving so a double click cannot save twice
             submit_button.disabled = True
             submit_button.content.value = "در حال ثبت…"
@@ -455,6 +532,18 @@ def build_operator_page(page: ft.Page, api) -> ft.Control:
             scrap_field,
         ):
             field.expand = 1
+        # The admin picks the operator next to the output, so the scrap gets its own
+        # row; an operator has no dropdown and the scrap sits next to the output
+        if is_operator:
+            quantity_rows = [[output_field, scrap_field]]
+            last_rows = []
+        else:
+            quantity_rows = [[operator_field, output_field]]
+            last_rows = [[scrap_field]]
+
+        def field_row(fields: list[ft.Control]) -> ft.Control:
+            return w.rrow(fields, vertical_alignment=ft.CrossAxisAlignment.START)
+
         return w.col(
             [
                 ft.Container(
@@ -464,20 +553,9 @@ def build_operator_page(page: ft.Page, api) -> ft.Control:
                     border_radius=theme.CARD_RADIUS,
                     padding=14,
                 ),
-                # Operator takes the old input-quantity slot (right), output stays left
-                w.rrow(
-                    [operator_field, output_field],
-                    vertical_alignment=ft.CrossAxisAlignment.START,
-                ),
-                w.rrow(
-                    [start_field, end_field],
-                    vertical_alignment=ft.CrossAxisAlignment.START,
-                ),
-                # Scrap now sits alone in its row, so it takes the full width
-                w.rrow(
-                    [scrap_field],
-                    vertical_alignment=ft.CrossAxisAlignment.START,
-                ),
+                *[field_row(fields) for fields in quantity_rows],
+                field_row([start_field, end_field]),
+                *[field_row(fields) for fields in last_rows],
                 ft.Divider(height=1, color=theme.COLOR_ROW_LINE),
                 w.rrow(
                     [

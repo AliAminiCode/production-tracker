@@ -816,8 +816,15 @@ def data_table(
 
 
 def show_toast(page: ft.Page, message: str, kind: str = "success") -> None:
-    """Bottom SnackBar; kind is 'success' (green) or 'error' (red)."""
-    background = theme.COLOR_DONE if kind == "success" else theme.COLOR_ERROR
+    """Bottom SnackBar: 'success' (green), 'error' (red) or 'info' (dark, neutral).
+
+    'info' is for news that is nobody's mistake.
+    """
+    background = {
+        "success": theme.COLOR_DONE,
+        "error": theme.COLOR_ERROR,
+        "info": theme.COLOR_SIDEBAR_BG,
+    }[kind]
     page.show_dialog(
         ft.SnackBar(
             content=text(message, theme.FS_BODY, False, theme.COLOR_ON_DARK),
