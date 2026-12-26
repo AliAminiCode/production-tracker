@@ -49,7 +49,9 @@ LOGIN_NOTE = (
 
 STATIONS_TITLE = "ایستگاه‌های مجاز"
 NO_STATION_WARNING = "بدون ایستگاه، اپراتور هیچ کاری نمی‌بیند."
-NO_STATION_DEFINED = "هنوز ایستگاهی ثبت نشده است."
+NO_STATION_DEFINED = (
+    "برای انتخاب ایستگاه، اول باید آن را در صفحه‌ی «ایستگاه‌ها» تعریف کنید."
+)
 
 # Column span of each name field in a 12-column grid. On a window at least as wide
 # as the "xl" breakpoint (1200 px) each field takes 6 of 12 columns (about half),

@@ -51,10 +51,13 @@ FORM_TEXTS = {
 LIST_FORM_RATIO = {MODE_ADD: (4, 2), MODE_EDIT: (4, 2)}
 
 
-def build_workstations_page(page: ft.Page, api) -> ft.Control:
-    """Build the workstations page; `api` is a production_tracker.client object."""
+def build_workstations_page(page: ft.Page, api, open_add: bool = False) -> ft.Control:
+    """Build the workstations page; `api` is a production_tracker.client object.
+
+    open_add=True starts with the form for a new station already open.
+    """
     state = {
-        "mode": MODE_BROWSE,
+        "mode": MODE_ADD if open_add else MODE_BROWSE,
         "editing_id": None,
         "query": "",
         "stations": [],

@@ -299,7 +299,12 @@ def build_orders_page(page: ft.Page, api) -> ft.Control:
     form_panel = w.panel(
         "مشخصات سفارش",
         "قطعه و تعداد سفارش را تعیین کنید.",
-        form,
+        form
+        if parts
+        else w.empty_state(
+            "هنوز قطعه‌ای ثبت نشده است",
+            "برای ثبت سفارش، اول از صفحه‌ی «قطعات» یک قطعه اضافه کنید.",
+        ),
     )
     # Small white square with a plus sign, shown at the right end of the intro box
     plus_box = ft.Container(

@@ -242,9 +242,13 @@ def _build_shell(page: ft.Page, api: HttpClient, user: dict, on_logout) -> None:
     groups = nav_groups_for(user["role"])
     builders = {key: builder for _g, items in groups for key, _l, _i, builder in items}
     # The operator page also needs to know who is logged in
-    builders["operator"] = functools.partial(build_operator_page, user=user)
+    builders["operator"] = functools.partial(
+        build_operator_page,
+        user=user,
+        on_add_station=lambda: show("workstations", open_add=True),
+    )
 
-    def show(key: str) -> None:
+    def show(key: str, **options) -> None:
         """Highlight the clicked sidebar item and build its page in the content area."""
         for item_key, (box, glyph, label, bar) in nav_boxes.items():
             active = item_key == key
@@ -256,7 +260,7 @@ def _build_shell(page: ft.Page, api: HttpClient, user: dict, on_logout) -> None:
             # Bold only for the active item (Vazirmatn Bold is a separate family)
             label.weight = ft.FontWeight.W_700 if active else ft.FontWeight.W_400
             label.font_family = theme.FONT_FAMILY_BOLD if active else theme.FONT_FAMILY
-        content.content = builders[key](page, api)
+        content.content = builders[key](page, api, **options)
         page.update()
         trace.ok("APP.NAV", f"opened page '{key}'")
 

@@ -35,6 +35,11 @@ COLON_MESSAGE = "در ساعت فقط یک بار می‌توان از «:» ا�
 CHAR_MESSAGE = "این کاراکتر در این فیلد پشتیبانی نمی‌شود."
 ALLOWED_TIME_CHARS = frozenset("0123456789:")
 
+NO_OPERATOR_NOTE = (
+    "هنوز اپراتوری ثبت نشده است. برای ثبت این کار، اول از صفحه‌ی «اپراتورها» "
+    "اپراتور بسازید."
+)
+
 
 def _readonly_box(content: ft.Control) -> ft.Container:
     """A field-sized soft box for a computed value, with `content` on the right."""
@@ -257,8 +262,9 @@ def _waiting_view(
     lines: tuple[str, ...],
     button_label: str,
     on_click,
+    subtitle: str | None = None,
 ) -> ft.Control:
-    """Full-height card for an operator who has nothing to record."""
+    """Full-height card shown when there is nothing to record yet."""
     circle = ft.Container(
         content=ft.Icon(
             icon,
@@ -299,32 +305,45 @@ def _waiting_view(
         border_radius=theme.CARD_RADIUS,
         alignment=ft.Alignment(0, 0),
     )
+    heading = [w.text("ثبت عملیات تولید", theme.FS_PAGE_TITLE, True)]
+    if subtitle is not None:
+        heading.append(w.text(subtitle, theme.FS_LABEL, color=theme.COLOR_TEXT_MUTED))
     return w.col(
-        [w.text("ثبت عملیات تولید", theme.FS_PAGE_TITLE, True), card],
+        [w.col(heading, spacing=2), card],
         spacing=16,
         expand=True,
     )
 
 
-def build_operator_page(page: ft.Page, api, user: dict) -> ft.Control:
-    """Build the operator page for `user`; `api` is a production_tracker.client object."""
+def build_operator_page(
+    page: ft.Page, api, user: dict, on_add_station=None
+) -> ft.Control:
+    """Build the operator page for `user`; `api` is a production_tracker.client object.
+
+    on_add_station() opens the form for a new workstation (used by the admin only).
+    """
     is_operator = user["role"] == "operator"
     operators = [] if is_operator else api.list_operators()
     workstations = api.list_workstations()
     names = {ws["workstation_id"]: ws["name"] for ws in workstations}
-    page_head = w.page_title(
-        "محیط اپراتور",
-        "ثبت عملیات تولید",
-        "کار فعال ایستگاه را انتخاب و نتیجه‌ی همان مرحله را ثبت کنید.",
-    )
+    subtitle = "کار فعال ایستگاه را انتخاب و نتیجه‌ی همان مرحله را ثبت کنید."
+    page_head = w.page_title("محیط اپراتور", "ثبت عملیات تولید", subtitle)
     # Holds the page, so it can be swapped for a waiting card and back
     view = ft.Container(expand=True)
+
+    def station_has_operator(station_id: int) -> bool:
+        """True if any operator is allowed to work at this station."""
+        return any(
+            row["workstation_id"] == station_id
+            for op in operators
+            for row in api.list_operator_workstations(op["user_id"])
+        )
 
     def has_work(stations) -> bool:
         return any(api.list_active_steps(ws["workstation_id"]) for ws in stations)
 
     def rebuild() -> None:
-        view.content = build_operator_page(page, api, user)
+        view.content = build_operator_page(page, api, user, on_add_station)
         page.update()
 
     if not workstations and is_operator:
@@ -373,15 +392,19 @@ def build_operator_page(page: ft.Page, api, user: dict) -> ft.Control:
         show_no_work()
         return view
     if not workstations:
-        return w.page_column(
-            [
-                page_head,
-                w.empty_state(
-                    "هنوز ایستگاهی ثبت نشده است",
-                    "از صفحه‌ی «ایستگاه‌ها» اولین ایستگاه را اضافه کنید.",
-                ),
-            ]
+        view.content = _waiting_view(
+            page,
+            ft.Icons.FACTORY_OUTLINED,
+            "هنوز ایستگاهی تعریف نشده است",
+            (
+                "برای ثبت عملیات، اول باید یک ایستگاه کاری اضافه کنید.",
+                "بعد از آن، کارهای هر ایستگاه در همین صفحه دیده می‌شود.",
+            ),
+            "＋ افزودن ایستگاه",
+            lambda e: on_add_station(),
+            subtitle,
         )
+        return view
 
     # Start on the first station that has work, otherwise on the first station
     first_with_work = next(
@@ -526,6 +549,21 @@ def build_operator_page(page: ft.Page, api, user: dict) -> ft.Control:
         )
         refresh_scrap()
 
+        # Only the admin picks an operator. Without any operator nothing can be saved.
+        # Without one for this station it still can: the admin may record a job in the
+        # name of an operator whose stations have changed since.
+        warning = None
+        if not is_operator and not operators:
+            warning = NO_OPERATOR_NOTE
+            operator_field.visible = False
+            submit_button.disabled = True
+        elif not is_operator and not station_has_operator(state["station_id"]):
+            warning = (
+                f"برای ایستگاه «{names[state['station_id']]}» هنوز اپراتوری تعیین "
+                "نشده است. از صفحه‌ی «اپراتورها» اپراتور بسازید یا این ایستگاه را "
+                "برای یک اپراتور مجاز کنید."
+            )
+
         # Job summary in two halves: texts on the right, drawing button on the left
         info_column = w.col(
             [
@@ -601,6 +639,7 @@ def build_operator_page(page: ft.Page, api, user: dict) -> ft.Control:
                     border_radius=theme.CARD_RADIUS,
                     padding=14,
                 ),
+                *([w.info_note(warning)] if warning else []),
                 *[field_row(fields) for fields in quantity_rows],
                 field_row([start_field, end_field]),
                 *[field_row(fields) for fields in last_rows],

@@ -352,6 +352,12 @@ def build_parts_page(page: ft.Page, api) -> ft.Control:
                 ],
                 spacing=12,
             )
+        elif not state["station_names"]:
+            body = w.empty_state(
+                "اول باید ایستگاه تعریف شود",
+                "هر مرحله‌ی روند به یک ایستگاه نیاز دارد. از صفحه‌ی «ایستگاه‌ها» "
+                "یک ایستگاه اضافه کنید.",
+            )
         else:
             # The root button sits centered under the message
             root_button = w.secondary_button(
