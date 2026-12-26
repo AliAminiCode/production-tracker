@@ -12,6 +12,9 @@ How it works:
   shown in the job summary and sent to the core as `input_qty`.
 - A logged-in operator records in their own name, so the operator dropdown is only
   there for the admin.
+- An operator with nothing to record sees a full-page waiting card instead: either
+  no workstation is allowed yet, or none of the allowed ones has an active job.
+  The second case also appears right after the last job is saved.
 - The drawing button asks the client for a local PDF path and opens it with Windows
   (os.startfile). With a remote client that path will be a downloaded temp file.
 """
@@ -247,11 +250,18 @@ def _job_card(job, station_name: str, selected: bool, on_click) -> ft.Container:
     )
 
 
-def _no_station_view(page: ft.Page, on_recheck) -> ft.Control:
-    """Full-height card for an operator the admin has given no workstation yet."""
+def _waiting_view(
+    page: ft.Page,
+    icon: str,
+    title: str,
+    lines: tuple[str, ...],
+    button_label: str,
+    on_click,
+) -> ft.Control:
+    """Full-height card for an operator who has nothing to record."""
     circle = ft.Container(
         content=ft.Icon(
-            ft.Icons.FACTORY_OUTLINED,
+            icon,
             size=theme.EMPTY_ICON_SIZE,
             color=theme.COLOR_PRIMARY,
         ),
@@ -261,29 +271,21 @@ def _no_station_view(page: ft.Page, on_recheck) -> ft.Control:
         border_radius=theme.EMPTY_CIRCLE_SIZE / 2,
         alignment=ft.Alignment(0, 0),
     )
-    lines = [
+    texts = [
         w.text(line, color=theme.COLOR_TEXT_MUTED, align=ft.TextAlign.CENTER)
-        for line in (
-            "از مدیر بخواهید ایستگاه کاری شما را مشخص کند.",
-            "بعد از آن، «بررسی دوباره» را بزنید.",
-        )
+        for line in lines
     ]
     message = ft.Column(
         [
             circle,
-            w.text(
-                "هنوز ایستگاهی برای شما تعیین نشده",
-                theme.FS_SECTION_TITLE,
-                True,
-                align=ft.TextAlign.CENTER,
-            ),
+            w.text(title, theme.FS_SECTION_TITLE, True, align=ft.TextAlign.CENTER),
             ft.Column(
-                lines,
+                texts,
                 spacing=6,
                 tight=True,
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
             ),
-            w.primary_button("بررسی دوباره", w.guard(page, on_recheck)),
+            w.primary_button(button_label, w.guard(page, on_click)),
         ],
         spacing=18,
         alignment=ft.MainAxisAlignment.CENTER,
@@ -315,17 +317,60 @@ def build_operator_page(page: ft.Page, api, user: dict) -> ft.Control:
         "ثبت عملیات تولید",
         "کار فعال ایستگاه را انتخاب و نتیجه‌ی همان مرحله را ثبت کنید.",
     )
+    # Holds the page, so it can be swapped for a waiting card and back
+    view = ft.Container(expand=True)
+
+    def has_work(stations) -> bool:
+        return any(api.list_active_steps(ws["workstation_id"]) for ws in stations)
+
+    def rebuild() -> None:
+        view.content = build_operator_page(page, api, user)
+        page.update()
+
     if not workstations and is_operator:
-        view = ft.Container(expand=True)
 
         def on_recheck(e) -> None:
             if api.list_workstations():
-                view.content = build_operator_page(page, api, user)
-                page.update()
+                rebuild()
             else:
                 w.show_toast(page, "هنوز ایستگاهی تعیین نشده است.", "info")
 
-        view.content = _no_station_view(page, on_recheck)
+        view.content = _waiting_view(
+            page,
+            ft.Icons.FACTORY_OUTLINED,
+            "هنوز ایستگاهی برای شما تعیین نشده",
+            (
+                "از مدیر بخواهید ایستگاه کاری شما را مشخص کند.",
+                "بعد از آن، «بررسی دوباره» را بزنید.",
+            ),
+            "بررسی دوباره",
+            on_recheck,
+        )
+        return view
+
+    def on_reload(e) -> None:
+        # Read again: the admin may have changed the allowed stations meanwhile
+        stations = api.list_workstations()
+        if stations and not has_work(stations):
+            w.show_toast(page, "هنوز کار تازه‌ای نرسیده است.", "info")
+        else:
+            rebuild()
+
+    def show_no_work() -> None:
+        view.content = _waiting_view(
+            page,
+            ft.Icons.CHECK_CIRCLE_OUTLINE,
+            "فعلاً کاری منتظر شما نیست",
+            (
+                "وقتی کار تازه‌ای به ایستگاه‌های شما برسد، اینجا نمایش داده می‌شود.",
+                "برای دیدن آن، فهرست را تازه کنید.",
+            ),
+            "تازه کردن فهرست",
+            on_reload,
+        )
+
+    if is_operator and not has_work(workstations):
+        show_no_work()
         return view
     if not workstations:
         return w.page_column(
@@ -469,7 +514,10 @@ def build_operator_page(page: ft.Page, api, user: dict) -> ft.Control:
             if saved:
                 message = _completion_message(api, job)
                 state["job_id"] = None
-                refresh()
+                if is_operator and not has_work(workstations):
+                    show_no_work()
+                else:
+                    refresh()
                 w.show_toast(page, message)
             page.update()
 
@@ -716,10 +764,11 @@ def build_operator_page(page: ft.Page, api, user: dict) -> ft.Control:
         spacing=16,
         vertical_alignment=ft.CrossAxisAlignment.START,
     )
-    return w.page_column(
+    view.content = w.page_column(
         [
             page_head,
             station_bar,
             columns,
         ]
     )
+    return view
