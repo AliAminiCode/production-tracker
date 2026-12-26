@@ -386,6 +386,16 @@ def test_admin_sets_the_workstations_of_an_operator(seeded):
     assert [tuple(row) for row in rows] == [(1, station_id)]
 
 
+def test_admin_reads_the_workstations_of_an_operator(seeded):
+    station_id = _station_id(seeded, "برش")
+    services.set_operator_workstations(seeded, 1, [station_id])
+
+    response = _admin_client(seeded).get("/operators/1/workstations")
+
+    assert response.status_code == 200
+    assert response.json() == [{"workstation_id": station_id, "name": "برش"}]
+
+
 def test_unknown_workstation_for_an_operator_is_a_400(seeded):
     response = _admin_client(seeded).put(
         "/operators/1/workstations", json={"workstation_ids": [999]}
@@ -424,6 +434,7 @@ ADMIN_ENDPOINTS = [
     ("put", "/operators/1/login"),
     ("delete", "/operators/1/login"),
     ("get", "/operators/logins"),
+    ("get", "/operators/1/workstations"),
     ("put", "/operators/1/workstations"),
     ("post", "/parts"),
     ("put", "/parts/1"),

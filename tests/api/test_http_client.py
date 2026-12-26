@@ -30,8 +30,10 @@ HTTP_ONLY = {
     "login",
     "logout",
     "list_operator_logins",
+    "list_operator_workstations",
     "remove_operator_login",
     "set_operator_login",
+    "set_operator_workstations",
 }
 
 
@@ -214,6 +216,28 @@ def test_operator_is_created_with_a_login_then_loses_it(seeded, tmp_path):
 
     http.remove_operator_login(operator_id)
     assert http.list_operator_logins() == []
+
+
+def test_operator_workstations_are_saved_and_read_through_the_api(seeded, tmp_path):
+    http, _server = _server_with_admin(seeded, tmp_path)
+    http.login("admin", "pw-123")
+
+    http.set_operator_workstations(1, [1, 3])
+
+    assert http.list_operator_workstations(1) == (
+        services.list_operator_workstations(seeded, 1)
+    )
+    assert {w["workstation_id"] for w in http.list_operator_workstations(1)} == {1, 3}
+
+
+def test_operator_is_created_with_workstations_through_the_api(seeded, tmp_path):
+    http, _server = _server_with_admin(seeded, tmp_path)
+    http.login("admin", "pw-123")
+
+    operator_id = http.create_operator("یاسر", "کاظمی", "yaser", "pw-456", [1, 3])
+
+    rows = services.list_operator_workstations(seeded, operator_id)
+    assert {row["workstation_id"] for row in rows} == {1, 3}
 
 
 # ---------------------------------------------------------------- reads

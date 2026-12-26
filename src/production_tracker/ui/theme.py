@@ -69,6 +69,7 @@ COLOR_ERROR = "#B3261E"
 COLOR_ERROR_BG = "#FBE9E7"
 COLOR_SUCCESS_BG = "#E3F1E9"
 COLOR_SUCCESS_TEXT = "#0F4A2E"
+COLOR_WARNING_TEXT = "#8A4B00"  # a warning that does not block saving
 
 # Process tree cards and connectors (tree_view.py)
 COLOR_TREE_TEXT = "#2B2B33"
@@ -176,6 +177,9 @@ TREE_FS_DESCRIPTION = 12
 TREE_FS_DETAIL = 10.5
 
 ACCOUNT_CARD_PADDING = 16  # account card of the operator form
+STATION_CHIP_RADIUS = 18  # selectable workstation chip in that card
+STATION_CHIP_PADDING_H = 14
+STATION_CHIP_PADDING_V = 7
 SWITCH_SCALE = 0.8  # the default switch is too tall for a card header
 
 TOP_BAR_HEIGHT = 68  # shown instead of the sidebar when there is one page

@@ -8,6 +8,7 @@ helpers (a leading underscore) stay in their own module and are not re-exported.
 from production_tracker.services.accounts import (
     create_admin,
     list_operator_logins,
+    list_operator_workstations,
     remove_operator_login,
     set_operator_login,
     set_operator_workstations,
@@ -114,6 +115,7 @@ __all__ = [
     "list_allowed_workstations",
     "list_opc_steps",
     "list_operator_logins",
+    "list_operator_workstations",
     "list_operators",
     "list_orphan_drawings",
     "list_parts",

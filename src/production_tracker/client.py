@@ -49,9 +49,10 @@ class LocalClient:
         last_name: str,
         username: str | None = None,
         password: str | None = None,
+        workstation_ids: list[int] | None = None,
     ) -> int:
         return services.create_operator(
-            self._conn, first_name, last_name, username, password
+            self._conn, first_name, last_name, username, password, workstation_ids
         )
 
     def update_operator(

@@ -16,11 +16,15 @@ How it works:
   banner.
 - The "account" card has a switch in its header; its body (username, password)
   is shown only while the switch is on. The switch is the one state of the card.
-- Add mode: with the switch on, the operator and the login are saved by one request.
+- Add mode: with the switch on, the operator, the login and the chosen
+  workstations are saved by one request.
 - Edit mode: one button saves the names and then the account. The account is sent
   only if it changed, so renaming does not end the operator's sessions. Switching
   it off removes the login on save, after a confirmation. These are two requests:
   if the account one fails, the banner says the names were saved.
+- The allowed workstations are chips inside the account card (they only matter
+  for someone who logs in). In edit mode they are saved by a third request, only
+  if the selection changed. Switching the account off keeps them.
 """
 
 import flet as ft
@@ -43,6 +47,10 @@ LOGIN_NOTE = (
     "اپراتور باید دوباره وارد شود."
 )
 
+STATIONS_TITLE = "ایستگاه‌های مجاز"
+NO_STATION_WARNING = "بدون ایستگاه، اپراتور هیچ کاری نمی‌بیند."
+NO_STATION_DEFINED = "هنوز ایستگاهی ثبت نشده است."
+
 # Column span of each name field in a 12-column grid. On a window at least as wide
 # as the "xl" breakpoint (1200 px) each field takes 6 of 12 columns (about half),
 # below it each field takes all 12 and the fields stack.
@@ -64,6 +72,28 @@ FORM_TEXTS = {
 LIST_FORM_RATIO = {MODE_ADD: (3, 2), MODE_EDIT: (3, 2)}
 
 
+def _station_chip(name: str, selected: bool, on_click) -> ft.Container:
+    """One clickable workstation; a selected one is tinted and has a check mark."""
+    return ft.Container(
+        content=w.text(
+            f"✓ {name}" if selected else name,
+            theme.FS_LABEL,
+            color=theme.COLOR_PRIMARY_DARK if selected else theme.COLOR_TEXT,
+        ),
+        bgcolor=theme.COLOR_SELECTED_BG if selected else theme.COLOR_CARD,
+        border=ft.Border.all(
+            1, theme.COLOR_PRIMARY if selected else theme.COLOR_FIELD_BORDER
+        ),
+        border_radius=theme.STATION_CHIP_RADIUS,
+        padding=ft.Padding.symmetric(
+            horizontal=theme.STATION_CHIP_PADDING_H,
+            vertical=theme.STATION_CHIP_PADDING_V,
+        ),
+        ink=True,
+        on_click=on_click,
+    )
+
+
 def build_operators_page(page: ft.Page, api) -> ft.Control:
     """Build the operators page; `api` is a production_tracker.client object."""
     state = {
@@ -72,6 +102,10 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
         "query": "",
         "operators": [],
         "logins": {},
+        "stations": [],
+        # Station ids of the edited operator: as saved, and as chosen on screen
+        "saved_stations": set(),
+        "chosen_stations": set(),
     }
 
     def load() -> None:
@@ -80,6 +114,7 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
         state["logins"] = {
             row["user_id"]: row["username"] for row in api.list_operator_logins()
         }
+        state["stations"] = api.list_workstations()
 
     # ------------------------------------------------------------ controls
 
@@ -114,6 +149,50 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
     search_box = w.text_input(hint="جستجوی نام اپراتور", width=theme.SEARCH_BOX_WIDTH)
     # Holds the form panel; a Column stretches the panel to the slot's full width
     form_slot = w.col([], visible=False)
+
+    # ------------------------------------------------------------ stations
+
+    stations_slot = ft.Container()
+
+    def render_stations() -> None:
+        """Rebuild the chips and the warning from the chosen station ids."""
+        chosen = state["chosen_stations"]
+        chips = [
+            _station_chip(
+                station["name"],
+                station["workstation_id"] in chosen,
+                w.guard(
+                    page,
+                    lambda e, key=station["workstation_id"]: toggle_station(key),
+                ),
+            )
+            for station in state["stations"]
+        ]
+        controls: list[ft.Control] = [w.text(STATIONS_TITLE, theme.FS_LABEL, True)]
+        if not chips:
+            controls.append(
+                w.text(NO_STATION_DEFINED, theme.FS_SMALL, color=theme.COLOR_TEXT_MUTED)
+            )
+        else:
+            # rtl=True (not rrow): the first chip stays top right when the row wraps
+            controls.append(
+                ft.Row(chips, wrap=True, rtl=True, spacing=8, run_spacing=8)
+            )
+            if not chosen:
+                controls.append(
+                    w.text(
+                        NO_STATION_WARNING,
+                        theme.FS_SMALL,
+                        color=theme.COLOR_WARNING_TEXT,
+                    )
+                )
+        stations_slot.content = w.col(controls, spacing=8)
+
+    def toggle_station(station_id: int) -> None:
+        # ^ adds the id if it is missing and removes it if it is there
+        state["chosen_stations"] = state["chosen_stations"] ^ {station_id}
+        render_stations()
+        page.update()
 
     # ------------------------------------------------------------ list
 
@@ -194,6 +273,8 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
             fields.append(
                 w.text(LOGIN_NOTE, theme.FS_SMALL, color=theme.COLOR_TEXT_MUTED)
             )
+        render_stations()
+        fields.append(stations_slot)
         body = ft.Container(
             content=w.col(fields, spacing=12),
             padding=theme.ACCOUNT_CARD_PADDING,
@@ -246,6 +327,8 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
     def reset_form() -> None:
         """Empty the form fields; the caller sets the mode afterwards."""
         state["editing_id"] = None
+        state["saved_stations"] = set()
+        state["chosen_stations"] = set()
         first_box.value = ""
         last_box.value = ""
         username_box.value = ""
@@ -263,7 +346,15 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
         page.update()
 
     def start_edit(operator) -> None:
+        try:
+            allowed = api.list_operator_workstations(operator["user_id"])
+        except ValidationError as error:
+            trace.warn("OPERATORS.EDIT", str(error))
+            w.show_toast(page, str(error), "error")
+            return
         reset_form()
+        state["saved_stations"] = {row["workstation_id"] for row in allowed}
+        state["chosen_stations"] = set(state["saved_stations"])
         state["mode"] = MODE_EDIT
         state["editing_id"] = operator["user_id"]
         first_box.value = operator["first_name"]
@@ -308,8 +399,15 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
         editing_id = state["editing_id"]
         full_name = f"{first_name} {last_name}"
         if editing_id is None:
+            # With the account off the chips are hidden, so none are sent
+            stations = sorted(state["chosen_stations"]) if login else []
             try:
-                api.create_operator(first_name, last_name, *(login or ()))
+                api.create_operator(
+                    first_name,
+                    last_name,
+                    *(login or (None, None)),
+                    workstation_ids=stations,
+                )
             except ValidationError as error:
                 show_rejection(str(error))
                 return
@@ -336,23 +434,33 @@ def build_operators_page(page: ft.Page, api) -> ft.Control:
         login: tuple[str, str] | None,
         remove: bool,
     ) -> None:
-        """Save the names, then set or remove the login if asked."""
+        """Save the names, then the login and the stations if they changed."""
         operator_id = state["editing_id"]
         try:
             api.update_operator(operator_id, first_name, last_name)
         except ValidationError as error:
             show_rejection(str(error))
             return
+        saved = ["نام"]
+        failing = "حساب کاربری"
         try:
             if remove:
                 api.remove_operator_login(operator_id)
             elif login is not None:
                 api.set_operator_login(operator_id, *login)
+            if remove or login is not None:
+                saved.append(failing)
+            failing = STATIONS_TITLE
+            chosen = state["chosen_stations"]
+            # With the account off the chips are hidden, so nothing is sent
+            if account_switch.value and chosen != state["saved_stations"]:
+                api.set_operator_workstations(operator_id, sorted(chosen))
         except ValidationError as error:
             # The panel stays open; the table already shows the new names
             load()
             render_table()
-            show_rejection(f"نام ذخیره شد، ولی حساب کاربری نه: {error}")
+            done = " و ".join(saved)
+            show_rejection(f"{done} ذخیره شد، ولی {failing} نه: {error}")
             return
         finish(f"تغییرات «{first_name} {last_name}» ذخیره شد.")
 

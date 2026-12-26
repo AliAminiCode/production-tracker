@@ -4,6 +4,7 @@ import sqlite3
 from datetime import datetime
 
 from production_tracker import db
+from production_tracker.services.catalog import _check_workstation_ids
 from production_tracker.services.common import (
     TIME_FORMAT,
     ValidationError,
@@ -11,7 +12,7 @@ from production_tracker.services.common import (
     _normalize_name,
 )
 from production_tracker.services.passwords import hash_password
-from production_tracker.services.shapes import OperatorLogin
+from production_tracker.services.shapes import OperatorLogin, Workstation
 
 
 def create_admin(
@@ -80,6 +81,18 @@ def list_operator_logins(conn: sqlite3.Connection) -> list[OperatorLogin]:
     return [OperatorLogin(**row) for row in db.list_operator_logins(conn)]
 
 
+def list_operator_workstations(
+    conn: sqlite3.Connection, operator_id: int
+) -> list[Workstation]:
+    """The workstations an operator is allowed to work at, ordered by name."""
+    if type(operator_id) is not int or not any(
+        op["user_id"] == operator_id for op in db.list_operators(conn)
+    ):
+        raise ValidationError("اپراتور انتخاب‌شده وجود ندارد.")
+    rows = db.list_user_workstations(conn, operator_id)
+    return [Workstation(**row) for row in rows]
+
+
 def set_operator_workstations(
     conn: sqlite3.Connection, operator_id: int, workstation_ids: list[int]
 ) -> None:
@@ -88,13 +101,7 @@ def set_operator_workstations(
         op["user_id"] == operator_id for op in db.list_operators(conn)
     ):
         raise ValidationError("اپراتور انتخاب‌شده وجود ندارد.")
-    if type(workstation_ids) is not list:
-        raise ValidationError("فهرست ایستگاه‌ها معتبر نیست.")
-    known = {ws["workstation_id"] for ws in db.list_workstations(conn)}
-    if any(type(i) is not int or i not in known for i in workstation_ids):
-        raise ValidationError("ایستگاه انتخاب‌شده وجود ندارد.")
-    if len(set(workstation_ids)) != len(workstation_ids):
-        raise ValidationError("هر ایستگاه فقط یک بار می‌تواند در فهرست باشد.")
+    _check_workstation_ids(conn, workstation_ids)
     # One transaction: a failed insert must bring the old list back
     with conn:
         db.delete_user_workstations(conn, operator_id)

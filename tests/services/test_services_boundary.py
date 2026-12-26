@@ -6,6 +6,7 @@ from production_tracker import seed, services
 def test_services_return_plain_dicts_with_the_declared_keys(seeded):
     seed.populate_sample_orders(seeded)
     services.set_operator_login(seeded, 1, "reza", "pw")
+    services.set_operator_workstations(seeded, 1, [1])
     part_id = services.list_parts(seeded)[0]["part_id"]
     active = [
         row
@@ -14,6 +15,7 @@ def test_services_return_plain_dicts_with_the_declared_keys(seeded):
     ]
     cases = [
         (services.list_operator_logins(seeded), services.OperatorLogin),
+        (services.list_operator_workstations(seeded, 1), services.Workstation),
         (services.list_parts(seeded), services.Part),
         (services.list_opc_steps(seeded, part_id), services.OpcStep),
         (services.list_workstations(seeded), services.Workstation),

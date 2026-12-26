@@ -216,3 +216,45 @@ def test_taken_username_saves_nothing(seeded):
         services.create_operator(seeded, "یاسر", "کاظمی", "reza", "pw")
 
     assert _full_names(seeded) == before
+
+
+# ---------------------------------------------------------------- create with workstations
+
+
+def _station_ids(conn, operator_id):
+    rows = services.list_operator_workstations(conn, operator_id)
+    return {row["workstation_id"] for row in rows}
+
+
+def test_operator_is_created_with_the_chosen_workstations(seeded):
+    operator_id = services.create_operator(
+        seeded, "یاسر", "کاظمی", "yaser", "pw", [1, 3]
+    )
+
+    assert _station_ids(seeded, operator_id) == {1, 3}
+
+
+@pytest.mark.parametrize("workstation_ids", [[999], [True], ["1"], [2, 2], (1,)])
+def test_bad_workstation_list_saves_nothing(seeded, workstation_ids):
+    before = _full_names(seeded)
+
+    with pytest.raises(services.ValidationError, match="ایستگاه"):
+        services.create_operator(
+            seeded, "یاسر", "کاظمی", workstation_ids=workstation_ids
+        )
+
+    assert _full_names(seeded) == before
+
+
+def test_failed_station_insert_saves_no_operator(seeded, monkeypatch):
+    before = _full_names(seeded)
+
+    def failing(*args):
+        raise RuntimeError("simulated failure")
+
+    monkeypatch.setattr(db, "insert_user_workstation", failing)
+
+    with pytest.raises(RuntimeError):
+        services.create_operator(seeded, "یاسر", "کاظمی", workstation_ids=[1])
+
+    assert _full_names(seeded) == before

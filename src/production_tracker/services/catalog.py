@@ -59,16 +59,29 @@ def update_workstation(
         db.update_workstation(conn, workstation_id, clean_name)
 
 
+def _check_workstation_ids(conn: sqlite3.Connection, workstation_ids: list) -> None:
+    """Reject anything but a list of existing workstation ids without repeats."""
+    if type(workstation_ids) is not list:
+        raise ValidationError("فهرست ایستگاه‌ها معتبر نیست.")
+    known = {ws["workstation_id"] for ws in db.list_workstations(conn)}
+    if any(type(i) is not int or i not in known for i in workstation_ids):
+        raise ValidationError("ایستگاه انتخاب‌شده وجود ندارد.")
+    if len(set(workstation_ids)) != len(workstation_ids):
+        raise ValidationError("هر ایستگاه فقط یک بار می‌تواند در فهرست باشد.")
+
+
 def create_operator(
     conn: sqlite3.Connection,
     first_name: str,
     last_name: str,
     username: str | None = None,
     password: str | None = None,
+    workstation_ids: list[int] | None = None,
 ) -> int:
     """Create an operator and return its id; reject empty or duplicate full names.
 
-    With username and password the operator also gets a login, in the same insert.
+    With username and password the operator also gets a login. workstation_ids are
+    the allowed workstations. Everything is saved in one transaction.
     """
     clean_first = _clean_text(first_name)
     clean_last = _clean_text(last_name)
@@ -92,8 +105,16 @@ def create_operator(
         if db.username_exists(conn, login):
             raise ValidationError("این نام کاربری قبلاً ثبت شده است.")
         password_hash = hash_password(password)  # rejects an empty password
+    stations = [] if workstation_ids is None else workstation_ids
+    _check_workstation_ids(conn, stations)
+    # One transaction: a failed station insert must not leave half an operator
     with conn:
-        return db.insert_operator(conn, clean_first, clean_last, login, password_hash)
+        operator_id = db.insert_operator(
+            conn, clean_first, clean_last, login, password_hash
+        )
+        for workstation_id in stations:
+            db.insert_user_workstation(conn, operator_id, workstation_id)
+    return operator_id
 
 
 def update_operator(

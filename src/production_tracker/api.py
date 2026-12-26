@@ -65,6 +65,7 @@ class OperatorIn(BaseModel):
 class NewOperatorIn(OperatorIn):
     username: str | None = None
     password: str | None = None
+    workstation_ids: list[StrictInt] | None = None
 
 
 class LoginIn(BaseModel):
@@ -250,7 +251,12 @@ def create_app(
     @app.post("/operators", status_code=201, dependencies=ADMIN_ONLY)
     def create_operator(body: NewOperatorIn, conn: Conn) -> dict[str, int]:
         operator_id = services.create_operator(
-            conn, body.first_name, body.last_name, body.username, body.password
+            conn,
+            body.first_name,
+            body.last_name,
+            body.username,
+            body.password,
+            body.workstation_ids,
         )
         return {"operator_id": operator_id}
 
@@ -271,6 +277,12 @@ def create_app(
     @app.put("/operators/{operator_id}/login", status_code=204, dependencies=ADMIN_ONLY)
     def set_operator_login(operator_id: int, body: LoginIn, conn: Conn) -> None:
         services.set_operator_login(conn, operator_id, body.username, body.password)
+
+    @app.get("/operators/{operator_id}/workstations", dependencies=ADMIN_ONLY)
+    def list_operator_workstations(
+        operator_id: int, conn: Conn
+    ) -> list[services.Workstation]:
+        return services.list_operator_workstations(conn, operator_id)
 
     @app.put(
         "/operators/{operator_id}/workstations",

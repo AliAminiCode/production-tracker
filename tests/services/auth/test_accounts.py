@@ -415,3 +415,26 @@ def test_failed_revoke_keeps_the_login(seeded, monkeypatch):
         services.remove_operator_login(seeded, 1)
 
     assert _stored_login(seeded) == before
+
+
+# ---------------------------------------------------------------- list_operator_workstations
+
+
+def test_only_that_operators_workstations_are_listed_by_name(seeded):
+    services.set_operator_workstations(seeded, 1, [3, 1])
+    services.set_operator_workstations(seeded, 2, [2])
+
+    rows = services.list_operator_workstations(seeded, 1)
+
+    everything = services.list_workstations(seeded)
+    assert rows == [w for w in everything if w["workstation_id"] in (1, 3)]
+
+
+def test_operator_without_workstations_has_an_empty_list(seeded):
+    assert services.list_operator_workstations(seeded, 1) == []
+
+
+@pytest.mark.parametrize("operator_id", [999, True, "1", None])
+def test_listing_workstations_of_an_unknown_operator_is_rejected(seeded, operator_id):
+    with pytest.raises(services.ValidationError, match="اپراتور"):
+        services.list_operator_workstations(seeded, operator_id)

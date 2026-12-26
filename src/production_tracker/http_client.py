@@ -7,7 +7,8 @@ How it works:
   FastAPI's TestClient.
 - Each method has the name and parameters of its LocalClient method and asks one
   endpoint of api.py. tests/test_http_client.py checks both. login, logout, close and the
-  methods that manage an existing login exist only here: LocalClient has no accounts.
+  methods that manage an existing login and an operator's workstations exist only
+  here: LocalClient has no accounts.
 - HTTP 400 is the API's answer to a ValidationError (a Persian message in `detail`);
   it becomes the same ValidationError again, so a page catches one error for both
   clients. 403 becomes PermissionDeniedError and 401 becomes SessionError (log in
@@ -155,12 +156,14 @@ class HttpClient:
         last_name: str,
         username: str | None = None,
         password: str | None = None,
+        workstation_ids: list[int] | None = None,
     ) -> int:
         body = {
             "first_name": first_name,
             "last_name": last_name,
             "username": username,
             "password": password,
+            "workstation_ids": workstation_ids,
         }
         return self._request("POST", "/operators", body).json()["operator_id"]
 
@@ -181,6 +184,15 @@ class HttpClient:
 
     def remove_operator_login(self, operator_id: int) -> None:
         self._request("DELETE", f"/operators/{operator_id}/login")
+
+    def list_operator_workstations(self, operator_id: int) -> list[Workstation]:
+        return self._get(f"/operators/{operator_id}/workstations")
+
+    def set_operator_workstations(
+        self, operator_id: int, workstation_ids: list[int]
+    ) -> None:
+        body = {"workstation_ids": workstation_ids}
+        self._request("PUT", f"/operators/{operator_id}/workstations", body)
 
     def list_parts(self) -> list[Part]:
         return self._get("/parts")
